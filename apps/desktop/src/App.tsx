@@ -60,6 +60,7 @@ type RecentEntry = {
 
 const RECENT_KEY = "ccmp.recent";
 const RECENT_LIMIT = 10;
+const SYNC_ANCHOR = 0.5;
 
 function recentKey(entry: RecentEntry): string {
   return `${entry.kind}:${entry.paths.join("|")}`;
@@ -72,6 +73,40 @@ function pathName(path: string): string {
 function recentLabel(entry: RecentEntry): string {
   const names = entry.paths.map(pathName).join(" vs ");
   return `${names} · ${entry.kind}`;
+}
+
+type LineSpan = { from: [number, number]; to: [number, number] };
+
+function chunkSpan(chunk: Chunk | MergeChunk, side: PaneSide): [number, number] {
+  if ("base_start" in chunk) {
+    return side === "left"
+      ? [chunk.base_start, chunk.base_end]
+      : [chunk.target_start, chunk.target_end];
+  }
+  if (side === "local") return [chunk.local_start, chunk.local_end];
+  if (side === "remote") return [chunk.remote_start, chunk.remote_end];
+  return [chunk.merged_start, chunk.merged_end];
+}
+
+/** Map a 1-based line through diff chunks, preserving position within a change. */
+function mapLineThroughSpans(line: number, spans: LineSpan[]): number {
+  const index = line - 1;
+  for (const span of spans) {
+    const [fromStart, fromEnd] = span.from;
+    const [toStart, toEnd] = span.to;
+    if (index < fromStart || index >= fromEnd) continue;
+    const fromLength = fromEnd - fromStart;
+    const toLength = toEnd - toStart;
+    if (fromLength <= 0 || toLength <= 0) return Math.max(1, toStart + 1);
+    const offset = Math.floor(((index - fromStart) / fromLength) * toLength);
+    return toStart + Math.min(toLength - 1, Math.max(0, offset)) + 1;
+  }
+  // Past the final chunk: preserve the equal-gap offset from the nearest boundary.
+  const last = spans[spans.length - 1];
+  if (last) {
+    return Math.max(1, line + (last.to[1] - last.from[1]));
+  }
+  return line;
 }
 
 function loadRecent(): RecentEntry[] {
@@ -362,7 +397,7 @@ export default function App() {
   const [cursors, setCursors] = useState<Partial<Record<PaneSide, Cursor>>>({});
   const [gotoValue, setGotoValue] = useState<string | null>(null);
   const views = useRef<Partial<Record<PaneSide, EditorView | null>>>({});
-  const syncing = useRef(false);
+  const syncLock = useRef(0);
   const ignoreBlankRef = useRef(false);
   const pairRef = useRef<PairView | null>(null);
   const tripleRef = useRef<TripleView | null>(null);
@@ -1568,27 +1603,67 @@ export default function App() {
 
   useEffect(() => {
     const sides = mode === "triple" ? TRIPLE_SIDES : PAIR_SIDES;
-    const active = sides
-      .map((side) => views.current[side])
-      .filter((view): view is EditorView => Boolean(view));
-    if (active.length < 2) return;
-    const sync = (from: EditorView) => {
-      if (syncing.current) return;
-      const fromMax = from.scrollDOM.scrollHeight - from.scrollDOM.clientHeight;
-      if (fromMax <= 0) return;
-      syncing.current = true;
-      for (const to of active) {
-        if (to === from) continue;
-        const toMax = to.scrollDOM.scrollHeight - to.scrollDOM.clientHeight;
-        if (toMax > 0) {
-          to.scrollDOM.scrollTop = (from.scrollDOM.scrollTop / fromMax) * toMax;
-        }
-      }
-      requestAnimationFrame(() => {
-        syncing.current = false;
-      });
+    const viewsBySide = new Map<PaneSide, EditorView>();
+    for (const side of sides) {
+      const view = views.current[side];
+      if (view) viewsBySide.set(side, view);
+    }
+    if (viewsBySide.size < 2) return;
+    const spanCache = new Map<string, LineSpan[]>();
+    const spansBetween = (
+      fromSide: PaneSide,
+      toSide: PaneSide,
+    ): LineSpan[] | null => {
+      const key = `${fromSide}:${toSide}`;
+      const cached = spanCache.get(key);
+      if (cached) return cached;
+      let source: Array<Chunk | MergeChunk> | null = null;
+      if (pair) source = pair.chunks;
+      else if (triple) source = triple.chunks;
+      if (!source) return null;
+      const spans = source.map((chunk) => ({
+        from: chunkSpan(chunk, fromSide),
+        to: chunkSpan(chunk, toSide),
+      }));
+      spanCache.set(key, spans);
+      return spans;
     };
-    const listeners = active.map((view) => {
+    const sync = (from: EditorView) => {
+      if (performance.now() < syncLock.current) return;
+      const fromSide = [...viewsBySide.entries()].find(
+        ([, view]) => view === from,
+      )?.[0];
+      if (!fromSide) return;
+      const scroller = from.scrollDOM;
+      const anchorY =
+        scroller.scrollTop + scroller.clientHeight * SYNC_ANCHOR;
+      const block = from.lineBlockAtHeight(anchorY);
+      const line = from.state.doc.lineAt(block.from).number;
+      const fraction =
+        block.height > 0
+          ? Math.min(1, Math.max(0, (anchorY - block.top) / block.height))
+          : 0;
+      syncLock.current = performance.now() + 160;
+      for (const [toSide, to] of viewsBySide) {
+        if (to === from) continue;
+        const spans = spansBetween(fromSide, toSide);
+        if (!spans) continue;
+        const targetLine = Math.max(
+          1,
+          Math.min(to.state.doc.lines, mapLineThroughSpans(line, spans)),
+        );
+        const targetBlock = to.lineBlockAt(
+          to.state.doc.line(targetLine).from,
+        );
+        const targetY = targetBlock.top + fraction * targetBlock.height;
+        const max = to.scrollDOM.scrollHeight - to.scrollDOM.clientHeight;
+        to.scrollDOM.scrollTop = Math.max(
+          0,
+          Math.min(max, targetY - to.scrollDOM.clientHeight * SYNC_ANCHOR),
+        );
+      }
+    };
+    const listeners = [...viewsBySide.values()].map((view) => {
       const listener = () => sync(view);
       view.scrollDOM.addEventListener("scroll", listener, { passive: true });
       return [view, listener] as const;
