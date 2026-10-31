@@ -516,3 +516,45 @@ button.primary:hover:not(:disabled) {
   color: #5c6776;
   font-variant-numeric: tabular-nums;
 }
+
+.folder-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-bottom: 1px solid #1c2431;
+  background: #0e131b;
+}
+.folder-actions button {
+  padding: 2px 8px;
+  border: 1px solid #2a3647;
+  border-radius: 4px;
+  background: #182130;
+  color: #c8d6ea;
+  font-size: 12px;
+}
+.folder-actions button:disabled {
+  opacity: 0.4;
+}
+.folder-selection {
+  margin-left: 8px;
+  color: #8296b3;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-filter-label {
+  margin-left: 8px;
+  color: #8296b3;
+  font-size: 11px;
+}
+.folder-actions .state-toggle {
+  opacity: 0.45;
+}
+.folder-actions .state-toggle.active {
+  opacity: 1;
+  border-color: #3d5677;
+  background: #223047;
+}

@@ -10,6 +10,7 @@ description = "Folder scanning and comparison for CodeComparison"
 rayon.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+trash.workspace = true
 tracing.workspace = true
 walkdir.workspace = true
 

@@ -526,6 +526,75 @@ fn folder_path(store: State<'_, FolderStore>, node_id: u32, side: usize) -> Resu
     Ok(root.join(&node.path).to_string_lossy().into_owned())
 }
 
+/// Copy a folder row from one side to another, then rescan.
+#[tauri::command]
+async fn folder_copy(
+    store: State<'_, FolderStore>,
+    node_id: u32,
+    from_side: usize,
+    to_side: usize,
+) -> Result<FolderSummary, String> {
+    let (from, to) = {
+        let guard = store.lock()?;
+        let state = guard
+            .as_ref()
+            .ok_or_else(|| "no folder comparison is open".to_owned())?;
+        let node = state
+            .scan
+            .node(node_id)
+            .ok_or_else(|| format!("unknown folder node {node_id}"))?;
+        let source_root = state
+            .roots
+            .get(from_side)
+            .ok_or_else(|| format!("no folder for side {from_side}"))?;
+        let target_root = state
+            .roots
+            .get(to_side)
+            .ok_or_else(|| format!("no folder for side {to_side}"))?;
+        if node.entries[from_side].is_none() {
+            return Err(format!("{} is missing on side {from_side}", node.path));
+        }
+        (source_root.join(&node.path), target_root.join(&node.path))
+    };
+    tauri::async_runtime::spawn_blocking(move || ccmp_fs::copy_path(&from, &to))
+        .await
+        .map_err(|err| format!("folder copy task failed: {err}"))?
+        .map_err(|err| err.to_string())?;
+    folder_refresh(store).await
+}
+
+/// Move a folder row to the platform trash, then rescan.
+#[tauri::command]
+async fn folder_delete(
+    store: State<'_, FolderStore>,
+    node_id: u32,
+    side: usize,
+) -> Result<FolderSummary, String> {
+    let path = {
+        let guard = store.lock()?;
+        let state = guard
+            .as_ref()
+            .ok_or_else(|| "no folder comparison is open".to_owned())?;
+        let node = state
+            .scan
+            .node(node_id)
+            .ok_or_else(|| format!("unknown folder node {node_id}"))?;
+        let root = state
+            .roots
+            .get(side)
+            .ok_or_else(|| format!("no folder for side {side}"))?;
+        if node.entries[side].is_none() {
+            return Err(format!("{} is missing on side {side}", node.path));
+        }
+        root.join(&node.path)
+    };
+    tauri::async_runtime::spawn_blocking(move || ccmp_fs::trash_path(&path))
+        .await
+        .map_err(|err| format!("folder delete task failed: {err}"))?
+        .map_err(|err| err.to_string())?;
+    folder_refresh(store).await
+}
+
 /// Paths passed on the command line, used to open a comparison at startup.
 #[tauri::command]
 fn initial_paths() -> Vec<String> {
@@ -575,6 +644,8 @@ pub fn run() {
             folder_refresh,
             folder_children,
             folder_path,
+            folder_copy,
+            folder_delete,
             initial_paths
         ])
         .run(tauri::generate_context!())

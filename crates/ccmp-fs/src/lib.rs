@@ -39,6 +39,23 @@ pub enum FsError {
         #[source]
         source: std::io::Error,
     },
+    /// A file or folder could not be written.
+    #[error("cannot write {path}: {source}")]
+    Write {
+        /// Path that failed.
+        path: PathBuf,
+        /// Underlying error.
+        #[source]
+        source: std::io::Error,
+    },
+    /// A file or folder could not be moved to the trash.
+    #[error("cannot move {path} to the trash: {message}")]
+    Trash {
+        /// Path that failed.
+        path: PathBuf,
+        /// Error reported by the platform trash service.
+        message: String,
+    },
     /// Too many roots were supplied.
     #[error("at most {MAX_ROOTS} roots are supported")]
     TooManyRoots,
@@ -676,6 +693,53 @@ pub fn scan(roots: &[PathBuf], options: &ScanOptions) -> Result<FolderScan, FsEr
     })
 }
 
+/// Copy a file or directory tree from `from` to `to`, creating parents.
+pub fn copy_path(from: &Path, to: &Path) -> Result<(), FsError> {
+    let metadata = std::fs::symlink_metadata(from).map_err(|source| FsError::Read {
+        path: from.to_path_buf(),
+        source,
+    })?;
+    if metadata.is_dir() {
+        std::fs::create_dir_all(to).map_err(|source| FsError::Write {
+            path: to.to_path_buf(),
+            source,
+        })?;
+        let entries = std::fs::read_dir(from).map_err(|source| FsError::Read {
+            path: from.to_path_buf(),
+            source,
+        })?;
+        for entry in entries {
+            let entry = entry.map_err(|source| FsError::Read {
+                path: from.to_path_buf(),
+                source,
+            })?;
+            copy_path(&entry.path(), &to.join(entry.file_name()))?;
+        }
+        return Ok(());
+    }
+    if let Some(parent) = to.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).map_err(|source| FsError::Write {
+                path: parent.to_path_buf(),
+                source,
+            })?;
+        }
+    }
+    std::fs::copy(from, to).map_err(|source| FsError::Write {
+        path: to.to_path_buf(),
+        source,
+    })?;
+    Ok(())
+}
+
+/// Move a file or directory to the platform trash.
+pub fn trash_path(path: &Path) -> Result<(), FsError> {
+    trash::delete(path).map_err(|err| FsError::Trash {
+        path: path.to_path_buf(),
+        message: err.to_string(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -694,6 +758,20 @@ mod tests {
             .iter()
             .find(|node| node.path == path)
             .unwrap_or_else(|| panic!("missing node {path}"))
+    }
+
+    #[test]
+    fn copy_path_copies_files_and_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir.path().join("from");
+        let to = dir.path().join("nested/to");
+        write(&from.join("a.txt"), "hello\n");
+        write(&from.join("sub/b.txt"), "world\n");
+
+        copy_path(&from, &to).unwrap();
+
+        assert_eq!(fs::read_to_string(to.join("a.txt")).unwrap(), "hello\n");
+        assert_eq!(fs::read_to_string(to.join("sub/b.txt")).unwrap(), "world\n");
     }
 
     #[test]

@@ -376,18 +376,20 @@ export default function App() {
     }
   }
 
-  async function openFolders() {
-    const first = await open({ directory: true, multiple: false });
-    if (typeof first !== "string") return;
-    const second = await open({ directory: true, multiple: false });
-    if (typeof second !== "string") return;
+  async function openFolders(count: 2 | 3 = 2) {
+    const paths: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const picked = await open({ directory: true, multiple: false });
+      if (typeof picked !== "string") return;
+      paths.push(picked);
+    }
     setFolderBusy(true);
     setError(null);
     setNotice(null);
     try {
       closeDocs();
       const summary = await invoke<FolderSummary>("folder_open", {
-        paths: [first, second],
+        paths,
       });
       setPair(null);
       setTriple(null);
@@ -413,10 +415,19 @@ export default function App() {
     }
   }
 
-  function openFolderPair(left: string, right: string) {
-    setLeftPath(left);
-    setRightPath(right);
-    void openPaths(left, right);
+  function openFolderPaths(paths: string[]) {
+    if (paths.length >= 3) {
+      setLocalPath(paths[0]);
+      setMergedPath(paths[1]);
+      setRemotePath(paths[2]);
+      void openTriple(paths[0], paths[1], paths[2]);
+      return;
+    }
+    if (paths.length === 2) {
+      setLeftPath(paths[0]);
+      setRightPath(paths[1]);
+      void openPaths(paths[0], paths[1]);
+    }
   }
 
   function scheduleDiff() {
@@ -841,7 +852,16 @@ export default function App() {
           setLocalPath(files[0]);
           setMergedPath(files[1]);
           setRemotePath(files[2]);
-          void openTriple(files[0], files[1], files[2]);
+          try {
+            const summary = await invoke<FolderSummary>("folder_open", {
+              paths: [files[0], files[1], files[2]],
+            });
+            setError(null);
+            setFolder(summary);
+            setMode("folder");
+          } catch {
+            void openTriple(files[0], files[1], files[2]);
+          }
         } else if (files.length >= 2) {
           setLeftPath(files[0]);
           setRightPath(files[1]);
@@ -1071,8 +1091,11 @@ export default function App() {
         </div>
         {mode === "folder" ? (
           <>
-            <button disabled={folderBusy} onClick={() => void openFolders()}>
+            <button disabled={folderBusy} onClick={() => void openFolders(2)}>
               {folderBusy ? "Scanning…" : "Choose folders…"}
+            </button>
+            <button disabled={folderBusy} onClick={() => void openFolders(3)}>
+              3 folders…
             </button>
             <button
               disabled={!folder || folderBusy}
@@ -1302,8 +1325,9 @@ export default function App() {
           {folder ? (
             <FolderView
               summary={folder}
-              onOpenPair={openFolderPair}
+              onOpenPaths={openFolderPaths}
               onNotice={setNotice}
+              onRefresh={refreshFolders}
             />
           ) : (
             <div className="welcome">

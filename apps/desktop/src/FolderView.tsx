@@ -72,17 +72,38 @@ function formatMtime(ms: number): string {
 
 interface FolderViewProps {
   summary: FolderSummary;
-  onOpenPair(left: string, right: string): void;
+  onOpenPaths(paths: string[]): void;
   onNotice(message: string | null): void;
+  onRefresh(): void | Promise<void>;
 }
 
-export function FolderView({ summary, onOpenPair, onNotice }: FolderViewProps) {
+type RowState = "same" | "modified" | "new" | "missing" | "error";
+
+function rowState(node: FolderNode): RowState {
+  if (node.states.includes("error")) return "error";
+  if (node.states.includes("modified")) return "modified";
+  if (node.states.includes("new")) return "new";
+  if (node.states.includes("missing")) return "missing";
+  return "same";
+}
+
+export function FolderView({
+  summary,
+  onOpenPaths,
+  onNotice,
+  onRefresh,
+}: FolderViewProps) {
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
   const [selected, setSelected] = useState<number | null>(null);
+  const [selectedSide, setSelectedSide] = useState<number | null>(null);
+  const [visibleStates, setVisibleStates] = useState<Set<RowState>>(
+    () => new Set<RowState>(["same", "modified", "new", "missing"]),
+  );
   const [loading, setLoading] = useState<number | null>(null);
   const [version, setVersion] = useState(0);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(600);
+  const [busy, setBusy] = useState(false);
   const cache = useRef(new Map<number, FolderNode[]>());
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -90,6 +111,7 @@ export function FolderView({ summary, onOpenPair, onNotice }: FolderViewProps) {
     cache.current = new Map();
     setExpanded(new Set());
     setSelected(null);
+    setSelectedSide(null);
     setVersion((value) => value + 1);
   }, [summary]);
 
@@ -106,6 +128,7 @@ export function FolderView({ summary, onOpenPair, onNotice }: FolderViewProps) {
     const out: Row[] = [];
     const walk = (nodes: FolderNode[], depth: number) => {
       for (const node of nodes) {
+        if (!node.is_dir && !visibleStates.has(rowState(node))) continue;
         out.push({ node, depth });
         if (node.is_dir && expanded.has(node.id)) {
           const children = cache.current.get(node.id);
@@ -115,7 +138,7 @@ export function FolderView({ summary, onOpenPair, onNotice }: FolderViewProps) {
     };
     walk(summary.children, 0);
     return out;
-  }, [summary, expanded, version]);
+  }, [summary, expanded, version, visibleStates]);
 
   async function toggle(node: FolderNode) {
     if (!node.is_dir) return;
@@ -158,13 +181,11 @@ export function FolderView({ summary, onOpenPair, onNotice }: FolderViewProps) {
     }
     try {
       const paths = await Promise.all(
-        sides
-          .slice(0, 2)
-          .map((side) =>
-            invoke<string>("folder_path", { nodeId: node.id, side }),
-          ),
+        sides.map((side) =>
+          invoke<string>("folder_path", { nodeId: node.id, side }),
+        ),
       );
-      onOpenPair(paths[0], paths[1]);
+      onOpenPaths(paths);
     } catch (error) {
       onNotice(String(error));
     }
@@ -176,9 +197,107 @@ export function FolderView({ summary, onOpenPair, onNotice }: FolderViewProps) {
     Math.ceil((scrollTop + viewport) / ROW_HEIGHT) + OVERSCAN,
   );
   const sides = summary.roots.length;
+  const selectedNode =
+    rows.find((row) => row.node.id === selected)?.node ?? null;
+  const presentSides = selectedNode
+    ? selectedNode.entries
+        .map((entry, index) => (entry ? index : -1))
+        .filter((index) => index >= 0)
+    : [];
+
+  async function copySelected(fromSide: number, toSide: number) {
+    if (!selectedNode || busy) return;
+    if (!selectedNode.entries[fromSide]) {
+      onNotice(`${selectedNode.name} is not present on that side`);
+      return;
+    }
+    setBusy(true);
+    try {
+      await invoke("folder_copy", {
+        nodeId: selectedNode.id,
+        fromSide,
+        toSide,
+      });
+      onNotice(`Copied ${selectedNode.name}`);
+      await onRefresh();
+    } catch (error) {
+      onNotice(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteSelected() {
+    if (!selectedNode || busy) return;
+    const side =
+      selectedSide !== null && selectedNode.entries[selectedSide]
+        ? selectedSide
+        : presentSides[0];
+    if (side === undefined) return;
+    const label = selectedSide === 0 ? "left" : "right";
+    if (!window.confirm(`Move ${selectedNode.name} to the trash (${label})?`)) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await invoke("folder_delete", { nodeId: selectedNode.id, side });
+      onNotice(`Moved ${selectedNode.name} to the trash`);
+      await onRefresh();
+    } catch (error) {
+      onNotice(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function toggleState(state: RowState) {
+    setVisibleStates((previous) => {
+      const next = new Set(previous);
+      if (next.has(state)) next.delete(state);
+      else next.add(state);
+      return next;
+    });
+  }
 
   return (
     <div className="folder">
+      <div className="folder-actions">
+        <button
+          type="button"
+          disabled={!selectedNode || busy || sides !== 2 || !selectedNode.entries[1]}
+          onClick={() => void copySelected(1, 0)}
+        >
+          ← Copy
+        </button>
+        <button
+          type="button"
+          disabled={!selectedNode || busy || sides !== 2 || !selectedNode.entries[0]}
+          onClick={() => void copySelected(0, 1)}
+        >
+          Copy →
+        </button>
+        <button
+          type="button"
+          disabled={!selectedNode || busy}
+          onClick={() => void deleteSelected()}
+        >
+          Delete
+        </button>
+        <span className="folder-filter-label">Show</span>
+        {(["same", "modified", "new", "missing"] as RowState[]).map((state) => (
+          <button
+            type="button"
+            key={state}
+            className={`state-toggle${visibleStates.has(state) ? " active" : ""}`}
+            onClick={() => toggleState(state)}
+          >
+            {state}
+          </button>
+        ))}
+        {selectedNode && (
+          <span className="folder-selection">{selectedNode.path}</span>
+        )}
+      </div>
       <div className="folder-head">
         {summary.roots.map((root, index) => (
           <div className="folder-root" key={root + index} title={root}>
@@ -203,7 +322,10 @@ export function FolderView({ summary, onOpenPair, onNotice }: FolderViewProps) {
                 className={`folder-row${isSelected ? " selected" : ""}`}
                 key={node.id}
                 style={{ top: (start + offset) * ROW_HEIGHT }}
-                onClick={() => setSelected(node.id)}
+                onClick={() => {
+                  setSelected(node.id);
+                  setSelectedSide(null);
+                }}
                 onDoubleClick={() => void activate(node)}
               >
                 {Array.from({ length: sides }, (_, side) => {
@@ -214,6 +336,11 @@ export function FolderView({ summary, onOpenPair, onNotice }: FolderViewProps) {
                       className={`folder-cell state-${state}`}
                       key={side}
                       style={{ paddingLeft: 6 + depth * 14 }}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setSelected(node.id);
+                        setSelectedSide(side);
+                      }}
                       title={
                         entry
                           ? `${node.path}${node.is_dir ? "/" : ""}\n${formatSize(
