@@ -26,7 +26,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | Go to line | done |
 | File | Format as patch (any pane pair) | partial (2-pane unified patch, reverse, copy/save; 3-way pair choice pending) |
 | File | Text filters, ignore blank lines | done (regex text filters + blank-line ignore) |
-| File | Syntax highlighting + color schemes + language override | partial (Python/JS/TS/JSON; language override pending) |
+| File | Syntax highlighting + color schemes + language override | partial (lazy grammar loading for most languages via language-data; dark token palette; color schemes and manual override pending) |
 | File | Line numbers, whitespace, wrap, font, indent, zoom | partial (numbers/whitespace/wrap/current line/font zoom done; indent settings pending) |
 | File | Overview map (chunkmap/filemap) | planned |
 | File | Scroll lock + Meld-style vertical sync | done (chunk-mapped vertical + horizontal sync with echo lock) |

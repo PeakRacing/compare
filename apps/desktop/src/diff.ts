@@ -14,8 +14,13 @@ import {
   lineNumbers,
   type DecorationSet,
 } from "@codemirror/view";
-import { javascript } from "@codemirror/lang-javascript";
-import { python } from "@codemirror/lang-python";
+import {
+  HighlightStyle,
+  LanguageDescription,
+  syntaxHighlighting,
+} from "@codemirror/language";
+import { languages } from "@codemirror/language-data";
+import { tags } from "@lezer/highlight";
 
 export type ChangeKind = "equal" | "insert" | "delete" | "replace" | "conflict";
 
@@ -295,22 +300,65 @@ const sharedTheme = EditorView.theme(
   { dark: true },
 );
 
-function languageFor(path: string): Extension[] {
-  const ext = path.toLowerCase().split(".").pop() ?? "";
-  if (ext === "py" || ext === "pyw") return [python()];
-  if (["js", "jsx", "mjs", "cjs", "ts", "tsx", "json"].includes(ext)) {
-    return [
-      javascript({
-        jsx: ext === "jsx" || ext === "tsx",
-        typescript: ext === "ts" || ext === "tsx",
-      }),
-    ];
-  }
-  return [];
+/** Editor theme used by every pane. */
+const codeHighlightStyle = HighlightStyle.define([
+  { tag: tags.keyword, color: "#c792ea" },
+  { tag: [tags.name, tags.propertyName, tags.macroName], color: "#82aaff" },
+  { tag: [tags.function(tags.variableName), tags.labelName], color: "#82aaff" },
+  { tag: [tags.color, tags.constant(tags.name), tags.standard(tags.name)], color: "#ffcb6b" },
+  { tag: [tags.definition(tags.name), tags.separator], color: "#f07178" },
+  {
+    tag: [
+      tags.typeName,
+      tags.className,
+      tags.number,
+      tags.changed,
+      tags.annotation,
+      tags.modifier,
+      tags.self,
+      tags.namespace,
+    ],
+    color: "#ffcb6b",
+  },
+  {
+    tag: [tags.operator, tags.operatorKeyword, tags.url, tags.escape, tags.regexp],
+    color: "#89ddff",
+  },
+  { tag: [tags.meta, tags.comment], color: "#6b7d8f", fontStyle: "italic" },
+  { tag: tags.strong, fontWeight: "bold" },
+  { tag: tags.emphasis, fontStyle: "italic" },
+  { tag: tags.strikethrough, textDecoration: "line-through" },
+  { tag: tags.link, color: "#82aaff", textDecoration: "underline" },
+  { tag: tags.heading, fontWeight: "bold", color: "#82aaff" },
+  { tag: [tags.atom, tags.bool, tags.special(tags.variableName)], color: "#f78c6c" },
+  { tag: [tags.processingInstruction, tags.string, tags.inserted], color: "#c3e88d" },
+  { tag: tags.invalid, color: "#ff5370" },
+]);
+
+/** Compartment holding the language support for one pane. */
+export const languageCompartment = new Compartment();
+
+const languageLoads = new Map<string, Promise<Extension | null>>();
+
+/** Resolve a file name to a CodeMirror language, loading its grammar lazily. */
+export function loadLanguageFor(path: string): Promise<Extension | null> {
+  const base = path.split(/[\\/]/).pop() ?? path;
+  const description =
+    LanguageDescription.matchFilename(languages, path) ??
+    LanguageDescription.matchFilename(languages, base) ??
+    LanguageDescription.matchFilename(languages, base.toLowerCase());
+  if (!description) return Promise.resolve(null);
+  const cached = languageLoads.get(description.name);
+  if (cached) return cached;
+  const promise = description
+    .load()
+    .then((support) => support as Extension)
+    .catch(() => null);
+  languageLoads.set(description.name, promise);
+  return promise;
 }
 
 export function paneExtensions(
-  path: string,
   readonly: boolean,
   viewOptions: ViewOptions,
 ): Extension[] {
@@ -318,7 +366,8 @@ export function paneExtensions(
     viewOptionsCompartment.of(viewOptionExtensions(viewOptions)),
     editableCompartment.of(EditorView.editable.of(!readonly)),
     sharedTheme,
-    languageFor(path),
+    syntaxHighlighting(codeHighlightStyle),
+    languageCompartment.of([]),
     makeHighlightField(),
   ];
 }

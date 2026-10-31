@@ -44,6 +44,8 @@ type LaunchSpec = {
 import {
   defaultViewOptions,
   editableCompartment,
+  languageCompartment,
+  loadLanguageFor,
   paneExtensions,
   setHighlights,
   viewOptionExtensions,
@@ -277,7 +279,7 @@ function DiffPane({
       state: EditorState.create({
         doc: doc.text,
         extensions: [
-          ...paneExtensions(doc.path, doc.readonly, viewOptionsRef.current),
+          ...paneExtensions(doc.readonly, viewOptionsRef.current),
           history(),
           search({ top: true }),
           keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap]),
@@ -315,6 +317,20 @@ function DiffPane({
     // update (line count, dirty flag, version).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc?.docId, side]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !doc) return;
+    let cancelled = false;
+    void loadLanguageFor(doc.path).then((support) => {
+      if (cancelled || !support || viewRef.current !== view) return;
+      view.dispatch({ effects: languageCompartment.reconfigure(support) });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc?.path, doc?.docId]);
 
   useEffect(() => {
     const view = viewRef.current;
