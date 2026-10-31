@@ -368,3 +368,151 @@ button.primary:hover:not(:disabled) {
   letter-spacing: 0.3px;
   color: #5c6776;
 }
+
+.folder-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.folder {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.folder-head {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-2);
+}
+
+.folder-root {
+  padding: 6px 10px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-right: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.folder-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+}
+
+.folder-rows {
+  position: relative;
+}
+
+.folder-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 22px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  font-size: 12px;
+  border-bottom: 1px solid rgba(31, 38, 48, 0.35);
+}
+
+.folder-row:hover {
+  background: rgba(76, 154, 255, 0.05);
+}
+
+.folder-row.selected {
+  background: rgba(76, 154, 255, 0.13);
+}
+
+.folder-cell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  border-right: 1px solid rgba(31, 38, 48, 0.5);
+  color: var(--text);
+}
+
+.folder-caret {
+  width: 12px;
+  flex: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 10px;
+  text-align: center;
+}
+
+.folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.folder-size {
+  margin-left: auto;
+  color: #5c6776;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.folder-cell.state-same {
+  color: var(--text);
+}
+
+.folder-cell.state-same-filtered {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.folder-cell.state-modified {
+  color: #e3b341;
+  background: rgba(210, 153, 34, 0.13);
+}
+
+.folder-cell.state-new {
+  color: #56d364;
+  background: rgba(63, 185, 80, 0.12);
+}
+
+.folder-cell.state-missing {
+  color: #4b5563;
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(75, 85, 99, 0.05),
+    rgba(75, 85, 99, 0.05) 4px,
+    transparent 4px,
+    transparent 8px
+  );
+}
+
+.folder-cell.state-error {
+  color: var(--removed);
+  background: rgba(248, 81, 73, 0.1);
+}
+
+.folder-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.folder-timing {
+  color: #5c6776;
+  font-variant-numeric: tabular-nums;
+}

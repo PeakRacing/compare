@@ -17,6 +17,7 @@ tauri-build = { version = "2.7.4", features = [] }
 
 [dependencies]
 ccmp-core.workspace = true
+ccmp-fs.workspace = true
 ccmp-io.workspace = true
 ropey.workspace = true
 serde.workspace = true

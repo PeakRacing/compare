@@ -7,9 +7,11 @@
 mod doc;
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use ccmp_fs::{FolderCounts, FolderScan, Node, ScanOptions};
 use doc::{AppState, DocMeta, DocView, EditResult, TextEdit};
 use serde::Serialize;
 use tauri::State;
@@ -72,6 +74,69 @@ pub struct AutoMergeView {
     pub doc: DocView,
     pub unresolved: usize,
     pub applied: usize,
+}
+
+/// Summary returned when a folder comparison is opened or refreshed.
+#[derive(Debug, Serialize)]
+pub struct FolderSummary {
+    pub roots: Vec<String>,
+    pub root: u32,
+    pub children: Vec<Node>,
+    pub counts: FolderCounts,
+    pub node_count: usize,
+    pub elapsed_ms: u64,
+    pub total_ms: u64,
+}
+
+struct FolderState {
+    roots: Vec<PathBuf>,
+    options: ScanOptions,
+    scan: FolderScan,
+}
+
+#[derive(Default)]
+struct FolderStore {
+    inner: Mutex<Option<FolderState>>,
+    generation: AtomicU64,
+}
+
+impl FolderStore {
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Option<FolderState>>, String> {
+        self.inner
+            .lock()
+            .map_err(|_| "folder store is poisoned".to_owned())
+    }
+}
+
+fn folder_summary(scan: &FolderScan, roots: &[PathBuf], started: Instant) -> FolderSummary {
+    let children = scan
+        .children(scan.root)
+        .iter()
+        .filter_map(|id| scan.node(*id).cloned())
+        .collect();
+    FolderSummary {
+        roots: roots
+            .iter()
+            .map(|root| root.to_string_lossy().into_owned())
+            .collect(),
+        root: scan.root,
+        children,
+        counts: scan.counts.clone(),
+        node_count: scan.len(),
+        elapsed_ms: scan.elapsed_ms,
+        total_ms: started.elapsed().as_millis() as u64,
+    }
+}
+
+fn parse_folder_roots(paths: &[String]) -> Result<Vec<PathBuf>, String> {
+    if paths.len() < 2 || paths.len() > ccmp_fs::MAX_ROOTS {
+        return Err(format!(
+            "expected 2 to {} folders, got {}",
+            ccmp_fs::MAX_ROOTS,
+            paths.len()
+        ));
+    }
+    Ok(paths.iter().map(PathBuf::from).collect())
 }
 
 fn kind_name(kind: ccmp_core::ChangeKind) -> &'static str {
@@ -365,12 +430,122 @@ fn close_doc(state: State<'_, Arc<AppState>>, doc_id: u64) {
     state.remove(doc_id);
 }
 
+/// Scan two or three folders and return the root rows.
+#[tauri::command]
+async fn folder_open(
+    store: State<'_, FolderStore>,
+    paths: Vec<String>,
+    options: Option<ScanOptions>,
+) -> Result<FolderSummary, String> {
+    let started = Instant::now();
+    let roots = parse_folder_roots(&paths)?;
+    let options = options.unwrap_or_default();
+    let scan_roots = roots.clone();
+    let scan_options = options.clone();
+    let scan =
+        tauri::async_runtime::spawn_blocking(move || ccmp_fs::scan(&scan_roots, &scan_options))
+            .await
+            .map_err(|err| format!("folder scan task failed: {err}"))?
+            .map_err(|err| err.to_string())?;
+
+    let summary = folder_summary(&scan, &roots, started);
+    *store.lock()? = Some(FolderState {
+        roots,
+        options,
+        scan,
+    });
+    store.generation.fetch_add(1, Ordering::Relaxed);
+    Ok(summary)
+}
+
+/// Rescan the current folder comparison.
+#[tauri::command]
+async fn folder_refresh(store: State<'_, FolderStore>) -> Result<FolderSummary, String> {
+    let started = Instant::now();
+    let (roots, options) = {
+        let guard = store.lock()?;
+        let state = guard
+            .as_ref()
+            .ok_or_else(|| "no folder comparison is open".to_owned())?;
+        (state.roots.clone(), state.options.clone())
+    };
+    let scan_roots = roots.clone();
+    let scan_options = options.clone();
+    let scan =
+        tauri::async_runtime::spawn_blocking(move || ccmp_fs::scan(&scan_roots, &scan_options))
+            .await
+            .map_err(|err| format!("folder scan task failed: {err}"))?
+            .map_err(|err| err.to_string())?;
+
+    let summary = folder_summary(&scan, &roots, started);
+    *store.lock()? = Some(FolderState {
+        roots,
+        options,
+        scan,
+    });
+    store.generation.fetch_add(1, Ordering::Relaxed);
+    Ok(summary)
+}
+
+/// Immediate children of a folder row, loaded lazily when it is expanded.
+#[tauri::command]
+fn folder_children(store: State<'_, FolderStore>, parent: u32) -> Result<Vec<Node>, String> {
+    let guard = store.lock()?;
+    let state = guard
+        .as_ref()
+        .ok_or_else(|| "no folder comparison is open".to_owned())?;
+    let node = state
+        .scan
+        .node(parent)
+        .ok_or_else(|| format!("unknown folder node {parent}"))?;
+    Ok(node
+        .children
+        .iter()
+        .filter_map(|id| state.scan.node(*id).cloned())
+        .collect())
+}
+
+/// Absolute path of a row on one side, used to open a file comparison.
+#[tauri::command]
+fn folder_path(store: State<'_, FolderStore>, node_id: u32, side: usize) -> Result<String, String> {
+    let guard = store.lock()?;
+    let state = guard
+        .as_ref()
+        .ok_or_else(|| "no folder comparison is open".to_owned())?;
+    let node = state
+        .scan
+        .node(node_id)
+        .ok_or_else(|| format!("unknown folder node {node_id}"))?;
+    let root = state
+        .roots
+        .get(side)
+        .ok_or_else(|| format!("no folder for side {side}"))?;
+    if node.entries[side].is_none() {
+        return Err(format!("{} is missing on side {side}", node.path));
+    }
+    Ok(root.join(&node.path).to_string_lossy().into_owned())
+}
+
 /// Paths passed on the command line, used to open a comparison at startup.
 #[tauri::command]
 fn initial_paths() -> Vec<String> {
+    // `tauri dev` forwards our arguments through cargo, which appends its own
+    // flags (`--no-default-features --color always --`). Skip those so they do
+    // not look like an extra comparison path.
+    let mut skip_next = false;
     std::env::args()
         .skip(1)
-        .filter(|arg| !arg.starts_with('-'))
+        .filter(|arg| {
+            if skip_next {
+                skip_next = false;
+                return false;
+            }
+            if arg == "--color" {
+                skip_next = true;
+                return false;
+            }
+            !arg.starts_with('-') && arg != "always"
+        })
         .collect()
 }
 
@@ -379,6 +554,7 @@ fn initial_paths() -> Vec<String> {
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState::new())
+        .manage(FolderStore::default())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             open_pair,
@@ -395,6 +571,10 @@ pub fn run() {
             revert_doc,
             set_doc_readonly,
             close_doc,
+            folder_open,
+            folder_refresh,
+            folder_children,
+            folder_path,
             initial_paths
         ])
         .run(tauri::generate_context!())

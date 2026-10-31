@@ -13,6 +13,7 @@ import {
   history,
   historyKeymap,
 } from "@codemirror/commands";
+import { FolderView, type FolderSummary } from "./FolderView";
 import {
   editableCompartment,
   paneExtensions,
@@ -31,7 +32,7 @@ import {
 } from "./diff";
 
 type PaneSide = "left" | "right" | "local" | "merged" | "remote";
-type Mode = "pair" | "triple";
+type Mode = "pair" | "triple" | "folder";
 
 const PAIR_SIDES: PaneSide[] = ["left", "right"];
 const TRIPLE_SIDES: PaneSide[] = ["local", "merged", "remote"];
@@ -223,6 +224,8 @@ export default function App() {
   const [remotePath, setRemotePath] = useState<string | null>(null);
   const [pair, setPair] = useState<PairView | null>(null);
   const [triple, setTriple] = useState<TripleView | null>(null);
+  const [folder, setFolder] = useState<FolderSummary | null>(null);
+  const [folderBusy, setFolderBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -371,6 +374,49 @@ export default function App() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function openFolders() {
+    const first = await open({ directory: true, multiple: false });
+    if (typeof first !== "string") return;
+    const second = await open({ directory: true, multiple: false });
+    if (typeof second !== "string") return;
+    setFolderBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      closeDocs();
+      const summary = await invoke<FolderSummary>("folder_open", {
+        paths: [first, second],
+      });
+      setPair(null);
+      setTriple(null);
+      setFolder(summary);
+      setMode("folder");
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setFolderBusy(false);
+    }
+  }
+
+  async function refreshFolders() {
+    setFolderBusy(true);
+    setError(null);
+    try {
+      const summary = await invoke<FolderSummary>("folder_refresh");
+      setFolder(summary);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setFolderBusy(false);
+    }
+  }
+
+  function openFolderPair(left: string, right: string) {
+    setLeftPath(left);
+    setRightPath(right);
+    void openPaths(left, right);
   }
 
   function scheduleDiff() {
@@ -799,6 +845,16 @@ export default function App() {
         } else if (files.length >= 2) {
           setLeftPath(files[0]);
           setRightPath(files[1]);
+          try {
+            const summary = await invoke<FolderSummary>("folder_open", {
+              paths: [files[0], files[1]],
+            });
+            setError(null);
+            setFolder(summary);
+            setMode("folder");
+          } catch {
+            void openPaths(files[0], files[1]);
+          }
         }
       } catch {
         // Not running inside the Tauri shell (e.g. a plain browser preview).
@@ -1013,66 +1069,101 @@ export default function App() {
           <span className="brand-mark">◧</span>
           <span>CodeComparison</span>
         </div>
-        {mode === "triple" ? (
+        {mode === "folder" ? (
           <>
-            {picker("local", "Local…", localPath)}
-            {picker("merged", "Merged…", mergedPath)}
-            {picker("remote", "Remote…", remotePath)}
+            <button disabled={folderBusy} onClick={() => void openFolders()}>
+              {folderBusy ? "Scanning…" : "Choose folders…"}
+            </button>
+            <button
+              disabled={!folder || folderBusy}
+              onClick={() => void refreshFolders()}
+            >
+              Refresh
+            </button>
+            <span className="path" title={folder?.roots.join("\n") ?? ""}>
+              {folder
+                ? folder.roots
+                    .map((root) => root.split(/[\\/]/).pop())
+                    .join("  vs  ")
+                : "no folders"}
+            </span>
+            <button onClick={() => setMode("pair")}>Files</button>
           </>
         ) : (
           <>
-            {picker("left", "Open left…", leftPath)}
-            {picker("right", "Open right…", rightPath)}
+            {mode === "triple" ? (
+              <>
+                {picker("local", "Local…", localPath)}
+                {picker("merged", "Merged…", mergedPath)}
+                {picker("remote", "Remote…", remotePath)}
+              </>
+            ) : (
+              <>
+                {picker("left", "Open left…", leftPath)}
+                {picker("right", "Open right…", rightPath)}
+              </>
+            )}
+            <button
+              className={mode === "triple" ? "primary" : ""}
+              title="Toggle three-way comparison"
+              onClick={() => {
+                setMode((prev) => (prev === "triple" ? "pair" : "triple"));
+                setActiveChange(-1);
+              }}
+            >
+              3-way
+            </button>
+            <button
+              className={mode === "pair" ? "primary" : ""}
+              disabled={busy}
+              onClick={() => void compare()}
+            >
+              {busy ? "Comparing…" : "Compare"}
+            </button>
+            <button
+              disabled={!dirty || saving}
+              title="Save all modified panes (Ctrl+S)"
+              onClick={() => void saveAll()}
+            >
+              {saving ? "Saving…" : "Save all"}
+            </button>
+            <button
+              title="Open folder comparison"
+              onClick={() => void openFolders()}
+            >
+              Folders…
+            </button>
+            {(pair || triple) && (
+              <div className="counts">
+                {mode === "triple" && triple ? (
+                  <>
+                    <span className={conflictCount ? "removed" : ""}>
+                      {conflictCount} conflicts
+                    </span>
+                    <span className="timing">
+                      {tripleChanges.length} changes
+                    </span>
+                    <span className="timing">
+                      {elapsed?.toFixed(0) ?? "—"} ms
+                    </span>
+                  </>
+                ) : pair ? (
+                  <>
+                    <span className="added">+{pair.added}</span>
+                    <span className="removed">−{pair.removed}</span>
+                    <span className="timing">
+                      {elapsed?.toFixed(0) ?? "—"} ms
+                    </span>
+                  </>
+                ) : null}
+              </div>
+            )}
           </>
-        )}
-        <button
-          className={mode === "triple" ? "primary" : ""}
-          title="Toggle three-way comparison"
-          onClick={() => {
-            setMode((prev) => (prev === "triple" ? "pair" : "triple"));
-            setActiveChange(-1);
-          }}
-        >
-          3-way
-        </button>
-        <button
-          className={mode === "pair" ? "primary" : ""}
-          disabled={busy}
-          onClick={() => void compare()}
-        >
-          {busy ? "Comparing…" : "Compare"}
-        </button>
-        <button
-          disabled={!dirty || saving}
-          title="Save all modified panes (Ctrl+S)"
-          onClick={() => void saveAll()}
-        >
-          {saving ? "Saving…" : "Save all"}
-        </button>
-        {(pair || triple) && (
-          <div className="counts">
-            {mode === "triple" && triple ? (
-              <>
-                <span className={conflictCount ? "removed" : ""}>
-                  {conflictCount} conflicts
-                </span>
-                <span className="timing">{tripleChanges.length} changes</span>
-                <span className="timing">
-                  {elapsed?.toFixed(0) ?? "—"} ms
-                </span>
-              </>
-            ) : pair ? (
-              <>
-                <span className="added">+{pair.added}</span>
-                <span className="removed">−{pair.removed}</span>
-                <span className="timing">{elapsed?.toFixed(0) ?? "—"} ms</span>
-              </>
-            ) : null}
-          </div>
         )}
       </header>
 
-      <div className="diffbar">
+      {mode !== "folder" && (
+        <div className="diffbar">
         <button
           disabled={!changes.length}
           title="Previous change (Alt+Up / Ctrl+E)"
@@ -1192,6 +1283,7 @@ export default function App() {
         )}
         <span className="active-side">active: {activeSide}</span>
       </div>
+      )}
 
       {notice && (
         <div className="notice" onClick={() => setNotice(null)}>
@@ -1205,35 +1297,63 @@ export default function App() {
         </div>
       )}
 
-      <main
-        className={`panes${mode === "triple" ? " triple" : ""}${
-          !pair && !triple ? " empty" : ""
-        }`}
-      >
-        {mode === "triple" ? (
-          <>
-            {renderPane("local", localDoc, localPath, localHighlights)}
-            {renderPane("merged", mergedDoc, mergedPath, mergedHighlights)}
-            {renderPane("remote", remoteDoc, remotePath, remoteHighlights)}
-          </>
-        ) : (
-          <>
-            {renderPane("left", leftDoc, leftPath, leftHighlights)}
-            {renderPane("right", rightDoc, rightPath, rightHighlights)}
-          </>
-        )}
-        {!pair && !triple && !busy && (
-          <div className="welcome">
-            <h1>Compare anything.</h1>
-            <p>Pick a file on each side to start a live line-by-line comparison.</p>
-            <p className="hint">
-              Rust diff engine · Tauri shell · CodeMirror 6 rendering
-            </p>
-          </div>
-        )}
-      </main>
+      {mode === "folder" ? (
+        <main className="folder-main">
+          {folder ? (
+            <FolderView
+              summary={folder}
+              onOpenPair={openFolderPair}
+              onNotice={setNotice}
+            />
+          ) : (
+            <div className="welcome">
+              <h1>Compare folders.</h1>
+              <p>Choose two directories to scan and compare recursively.</p>
+            </div>
+          )}
+        </main>
+      ) : (
+        <main
+          className={`panes${mode === "triple" ? " triple" : ""}${
+            !pair && !triple ? " empty" : ""
+          }`}
+        >
+          {mode === "triple" ? (
+            <>
+              {renderPane("local", localDoc, localPath, localHighlights)}
+              {renderPane("merged", mergedDoc, mergedPath, mergedHighlights)}
+              {renderPane("remote", remoteDoc, remotePath, remoteHighlights)}
+            </>
+          ) : (
+            <>
+              {renderPane("left", leftDoc, leftPath, leftHighlights)}
+              {renderPane("right", rightDoc, rightPath, rightHighlights)}
+            </>
+          )}
+          {!pair && !triple && !busy && (
+            <div className="welcome">
+              <h1>Compare anything.</h1>
+              <p>
+                Pick a file on each side to start a live line-by-line comparison.
+              </p>
+              <p className="hint">
+                Rust diff engine · Tauri shell · CodeMirror 6 rendering
+              </p>
+            </div>
+          )}
+        </main>
+      )}
 
-      {triple && mode === "triple" ? (
+      {mode === "folder" ? (
+        <footer className="statusbar">
+          <span>
+            {folder ? `${folder.counts.files} files` : "no folders loaded"}
+          </span>
+          <span className="status-right">
+            {folder ? `${folder.total_ms} ms total` : ""}
+          </span>
+        </footer>
+      ) : triple && mode === "triple" ? (
         <footer className="statusbar">
           {[triple.local, triple.merged, triple.remote].map((doc, index) => {
             const side = TRIPLE_SIDES[index];

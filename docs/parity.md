@@ -29,14 +29,14 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | Line numbers, whitespace, wrap, font, indent, zoom | partial |
 | File | Overview map (chunkmap/filemap) | planned |
 | File | Scroll lock + Meld-style vertical sync | partial (ratio sync) |
-| Folder | 2/3 recursive tree comparison | planned (M3) |
-| Folder | Same/Modified/New/Missing/Error + SameFiltered states | planned |
-| Folder | Columns: name/size/mtime/ISO/permissions | planned |
+| Folder | 2/3 recursive tree comparison | partial (2-way lazy tree, open pair on double-click; 3-way UI pending) |
+| Folder | Same/Modified/New/Missing/Error + SameFiltered states | partial (all states except SameFiltered; populated by scanner) |
+| Folder | Columns: name/size/mtime/ISO/permissions | partial (name+size inline, mtime in tooltip; configurable columns pending) |
 | Folder | Filename glob + state filters | planned |
-| Folder | Ignore case, normalize encoding, shallow compare | planned |
-| Folder | Ignore symlinks | planned |
+| Folder | Ignore case, normalize encoding, shallow compare | partial (ignore-case/shallow/ignore-symlinks in scanner options; UI pending) |
+| Folder | Ignore symlinks | partial (scanner + option; UI pending) |
 | Folder | Copy left/right, delete, mark + compare-marked | planned |
-| Folder | Flatten folders, auto-compare, summary bars | planned |
+| Folder | Flatten folders, auto-compare, summary bars | partial (footer summary; flatten/auto-compare pending) |
 | Folder | Archives (zip/tar built-in; 7z/rar/... helpers) | planned |
 | VC | Git/Hg/SVN/Bzr/Darcs/CVS states + filters | planned (M4) |
 | VC | Compare, add/unstage/remove/revert/resolve/delete-locally | planned |
