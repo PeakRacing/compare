@@ -41,7 +41,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | Folder | Archives (zip/tar built-in; 7z/rar/... helpers) | done (zip + tar/gz/bz2/xz/zst built-in; 7z/rar/cab/iso/deb/rpm/cpio/lha/xar/ar/z/lzma via a detected 7-Zip helper, read-only) |
 | VC | Git/Hg/SVN/Bzr/Darcs/CVS states + filters | partial (git, Mercurial and Subversion status/states with filters; Bzr/Darcs/CVS pending) |
 | VC | Compare, add/unstage/remove/revert/resolve/delete-locally | partial (git, hg and svn compare/add/remove/discard and git resolve; unstage pending) |
-| VC | Commit/update/push dialogs, console output | partial (commit panel; update/push/console pending) |
+| VC | Commit/update/push dialogs, console output | done (commit panel plus Update/Push with captured console output; Subversion reports that it has no push) |
 | VC | Conflict 3-pane merge with merge output | done (ours/merged/theirs, editable merged) |
 | VC | Left-is-local and merge-file-order preferences | planned |
 | Image | Side-by-side image view, zoom/fit/pan | done |

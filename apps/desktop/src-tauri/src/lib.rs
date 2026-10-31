@@ -897,6 +897,21 @@ async fn vc_commit(root: String, message: String) -> Result<(), String> {
     .map_err(|err| format!("commit task failed: {err}"))?
 }
 
+/// Run an update or push for the repository at `root`.
+#[tauri::command]
+async fn vc_command(root: String, command: String) -> Result<ccmp_vc::VcCommandResult, String> {
+    let command = match command.as_str() {
+        "update" => ccmp_vc::VcCommand::Update,
+        "push" => ccmp_vc::VcCommand::Push,
+        other => return Err(format!("unknown VC command {other}")),
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        ccmp_vc::command(std::path::Path::new(&root), command).map_err(|err| err.to_string())
+    })
+    .await
+    .map_err(|err| format!("command task failed: {err}"))?
+}
+
 /// Result of opening a working-tree file against the repository.
 #[derive(Debug, Serialize)]
 pub struct VcCompare {
@@ -1427,6 +1442,7 @@ pub fn run() {
             vc_status,
             vc_action,
             vc_commit,
+            vc_command,
             vc_compare,
             open_images,
             image_diff,

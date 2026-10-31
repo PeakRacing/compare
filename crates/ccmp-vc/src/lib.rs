@@ -339,6 +339,64 @@ fn run(program: &str, root: &Path, args: &[&str]) -> Result<Vec<u8>, VcError> {
     Ok(output.stdout)
 }
 
+/// Repository-level commands that touch the remote.
+#[derive(Clone, Copy, Debug)]
+pub enum VcCommand {
+    /// Pull/fetch and update the working tree.
+    Update,
+    /// Push local commits to the remote.
+    Push,
+}
+
+/// Captured output of a repository command.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct VcCommandResult {
+    /// Whether the command exited successfully.
+    pub success: bool,
+    /// Combined stdout and stderr, trimmed.
+    pub output: String,
+}
+
+/// Run an update or push for the repository containing `root`.
+pub fn command(root: &Path, command: VcCommand) -> Result<VcCommandResult, VcError> {
+    let (kind, root) = detect(root).ok_or_else(|| VcError::NotARepository(root.to_owned()))?;
+    let (program, args): (&str, &[&str]) = match (kind, command) {
+        (VcKind::Git, VcCommand::Update) => ("git", &["pull", "--ff-only"]),
+        (VcKind::Git, VcCommand::Push) => ("git", &["push"]),
+        (VcKind::Mercurial, VcCommand::Update) => ("hg", &["pull", "-u"]),
+        (VcKind::Mercurial, VcCommand::Push) => ("hg", &["push"]),
+        (VcKind::Subversion, VcCommand::Update) => ("svn", &["update", "--non-interactive"]),
+        (VcKind::Subversion, VcCommand::Push) => {
+            return Err(VcError::Command {
+                command: "svn push".to_owned(),
+                message: "Subversion has no push operation".to_owned(),
+            });
+        }
+        _ => {
+            return Err(VcError::Command {
+                command: format!("{kind:?} {:?}", command),
+                message: "update/push is not implemented for this repository type".to_owned(),
+            });
+        }
+    };
+    let output = Command::new(program)
+        .current_dir(&root)
+        .args(args)
+        .output()?;
+    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+    let errors = String::from_utf8_lossy(&output.stderr);
+    if !errors.trim().is_empty() {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&errors);
+    }
+    Ok(VcCommandResult {
+        success: output.status.success(),
+        output: text.trim().to_owned(),
+    })
+}
+
 fn hg_status(root: &Path) -> Result<VcStatus, VcError> {
     let started = Instant::now();
     let raw = String::from_utf8_lossy(&run("hg", root, &["status", "-A"])?).into_owned();
@@ -576,6 +634,25 @@ mod tests {
             .args(["config", "user.name", "Test"])
             .output();
         dir
+    }
+
+    #[test]
+    fn reports_push_output_without_remote() {
+        let dir = init_repo();
+        fs::write(dir.path().join("tracked.txt"), "one\n").unwrap();
+        let _ = Command::new("git")
+            .arg("-C")
+            .arg(dir.path())
+            .args(["add", "."])
+            .output();
+        let _ = Command::new("git")
+            .arg("-C")
+            .arg(dir.path())
+            .args(["commit", "-qm", "initial"])
+            .output();
+        let result = command(dir.path(), VcCommand::Push).unwrap();
+        assert!(!result.success);
+        assert!(!result.output.is_empty());
     }
 
     #[test]

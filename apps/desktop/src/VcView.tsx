@@ -1,4 +1,10 @@
 import { useMemo, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+
+type CommandResult = {
+  success: boolean;
+  output: string;
+};
 
 export type VcEntry = {
   path: string;
@@ -51,6 +57,36 @@ export function VcView({
   const [showModified, setShowModified] = useState(true);
   const [showNew, setShowNew] = useState(true);
   const [showConflicts, setShowConflicts] = useState(true);
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<
+    { title: string; success: boolean; output: string } | null
+  >(null);
+
+  async function runCommand(command: "update" | "push") {
+    if (running) return;
+    setRunning(true);
+    setResult(null);
+    try {
+      const output = await invoke<CommandResult>("vc_command", {
+        root: status.root,
+        command,
+      });
+      setResult({
+        title: command === "update" ? "Update" : "Push",
+        success: output.success,
+        output: output.output || "(no output)",
+      });
+      if (output.success) onRefresh();
+    } catch (error) {
+      setResult({
+        title: command === "update" ? "Update" : "Push",
+        success: false,
+        output: String(error),
+      });
+    } finally {
+      setRunning(false);
+    }
+  }
 
   const entries = useMemo(
     () =>
@@ -154,8 +190,14 @@ export function VcView({
         />
         <div className="vc-commit-actions">
           <span className="vc-selected">{selectedEntry?.path ?? "no file selected"}</span>
-          <button disabled={busy} onClick={onRefresh}>
+          <button disabled={busy || running} onClick={onRefresh}>
             Refresh
+          </button>
+          <button disabled={busy || running} onClick={() => void runCommand("update")}>
+            Update…
+          </button>
+          <button disabled={busy || running} onClick={() => void runCommand("push")}>
+            Push…
           </button>
           <button
             className="primary"
@@ -166,6 +208,26 @@ export function VcView({
           </button>
         </div>
       </div>
+      {result && (
+        <div className="modal-backdrop" onClick={() => setResult(null)}>
+          <div
+            className="prefs-dialog vc-command-dialog"
+            role="dialog"
+            aria-modal="true"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="prefs-head">
+              <strong>
+                {result.title} {result.success ? "succeeded" : "failed"}
+              </strong>
+              <button onClick={() => setResult(null)}>Close</button>
+            </header>
+            <div className="prefs-body">
+              <pre className="vc-command-output">{result.output}</pre>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

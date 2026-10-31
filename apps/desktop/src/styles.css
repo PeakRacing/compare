@@ -1288,3 +1288,21 @@ button.primary:hover:not(:disabled) {
 .new-add {
   align-self: flex-start;
 }
+
+.vc-command-dialog {
+  width: min(760px, 92vw);
+}
+
+.vc-command-output {
+  margin: 0;
+  max-height: 52vh;
+  overflow: auto;
+  padding: 10px 12px;
+  background: #0b0f14;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
