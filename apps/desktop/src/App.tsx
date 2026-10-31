@@ -44,6 +44,11 @@ type LaunchSpec = {
   comparisonFile: string | null;
 };
 
+type SavedComparison = {
+  kind: string;
+  paths: string[];
+};
+
 const defaultFolderOptions: ScanOptions = {
   ignore_case: false,
   ignore_symlinks: false,
@@ -2556,14 +2561,70 @@ export default function App() {
     previous: () => goToChange(-1),
   };
 
+  async function applySavedComparison(path: string, notes: string[]) {
+    try {
+      const saved = await invoke<SavedComparison>("read_comparison_file", {
+        path,
+      });
+      const files = saved.paths;
+      const kind = saved.kind.toLowerCase();
+      if (kind === "folder") {
+        await scanFolders(files.slice(0, 3), folderOptionsRef.current);
+        notes.push(`opened folder comparison ${path}`);
+        return;
+      }
+      if (kind === "version control") {
+        await openVc(files[0]);
+        notes.push(`opened version control ${path}`);
+        return;
+      }
+      if (kind === "merge" || files.length >= 3) {
+        setLocalPath(files[0]);
+        setMergedPath(files[1]);
+        setRemotePath(files[2]);
+        await openTriple(files[0], files[1], files[2]);
+      } else if (files.length === 2) {
+        if (isImagePath(files[0]) && isImagePath(files[1])) {
+          await openImages(files[0], files[1]);
+        } else {
+          setLeftPath(files[0]);
+          setRightPath(files[1]);
+          await openPaths(files[0], files[1]);
+        }
+      } else {
+        await openVc(files[0]);
+      }
+      notes.push(`opened ${kind} comparison ${path}`);
+    } catch (error) {
+      notes.push(`cannot load ${path}: ${error}`);
+    }
+  }
+
   // Command-line comparisons open immediately (Meld-compatible options are
   // parsed by the Rust side; multiple `--diff` groups are queued for tabs).
   async function applyLaunchSpec(spec: LaunchSpec) {
     const notes: string[] = [];
-    if (spec.comparisonFile) {
-      notes.push(`comparison files are not loaded yet (${spec.comparisonFile})`);
+    const singlePath =
+      spec.comparisons.length === 1 && spec.comparisons[0].paths.length === 1
+        ? spec.comparisons[0].paths[0]
+        : null;
+    const savedPath =
+      spec.comparisonFile ??
+      (singlePath && singlePath.toLowerCase().endsWith(".meldcmp")
+        ? singlePath
+        : null);
+    if (savedPath) {
+      await applySavedComparison(savedPath, notes);
     }
     for (const group of spec.comparisons) {
+      if (
+        savedPath &&
+        singlePath &&
+        group.paths.length === 1 &&
+        group.paths[0] === singlePath
+      ) {
+        continue;
+      }
       const files = group.paths;
       if (files.length >= 3) {
         setLocalPath(files[0]);
@@ -2692,6 +2753,12 @@ export default function App() {
     if (paths.length === 0) return;
     if (paths.length > 3) {
       setNotice("Drop up to three files or folders to compare");
+      return;
+    }
+    if (paths.length === 1 && paths[0].toLowerCase().endsWith(".meldcmp")) {
+      const notes: string[] = [];
+      await applySavedComparison(paths[0], notes);
+      setNotice(notes.join(" · ") || null);
       return;
     }
     try {

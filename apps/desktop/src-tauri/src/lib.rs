@@ -1023,6 +1023,110 @@ fn flush_comparison(spec: &mut LaunchSpec, current: &mut LaunchComparison) {
     spec.comparisons.push(std::mem::take(current));
 }
 
+/// A comparison loaded from a Meld `.meldcmp` file.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedComparison {
+    /// Comparison type as stored by Meld (`File`, `Folder`, `Version control`, `Merge`).
+    pub kind: String,
+    /// Resolved local paths listed in creation order.
+    pub paths: Vec<String>,
+}
+
+fn decode_percent(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            let hex = &value[index + 1..index + 3];
+            if let Ok(byte) = u8::from_str_radix(hex, 16) {
+                out.push(byte);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn file_uri_to_path(uri: &str) -> Result<std::path::PathBuf, String> {
+    let rest = uri
+        .trim()
+        .strip_prefix("file://")
+        .ok_or_else(|| format!("unsupported comparison URI: {uri}"))?;
+    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+    let decoded = decode_percent(rest);
+    #[cfg(windows)]
+    {
+        let bytes = decoded.as_bytes();
+        let path = if bytes.len() >= 3 && bytes[0] == b'/' && bytes[2] == b':' {
+            decoded[1..].to_owned()
+        } else {
+            decoded
+        };
+        Ok(std::path::PathBuf::from(path))
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(std::path::PathBuf::from(decoded))
+    }
+}
+
+fn parse_saved_comparison(text: &str) -> Result<SavedComparison, String> {
+    let mut section = false;
+    let mut kind = None;
+    let mut uris = None;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        if line.starts_with('[') {
+            section = line.eq_ignore_ascii_case("[Comparison]");
+            continue;
+        }
+        if !section {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        match key.trim().to_ascii_lowercase().as_str() {
+            "type" => kind = Some(value.trim().to_owned()),
+            "uris" => uris = Some(value.trim().to_owned()),
+            _ => {}
+        }
+    }
+    let kind = kind.ok_or("comparison file has no Comparison/type")?;
+    let uris = uris.ok_or("comparison file has no Comparison/uris")?;
+    let paths = uris
+        .split(';')
+        .map(str::trim)
+        .filter(|uri| !uri.is_empty())
+        .map(file_uri_to_path)
+        .collect::<Result<Vec<_>, _>>()?;
+    if paths.is_empty() {
+        return Err("comparison file lists no paths".to_owned());
+    }
+    Ok(SavedComparison {
+        kind,
+        paths: paths
+            .into_iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect(),
+    })
+}
+
+#[tauri::command]
+fn read_comparison_file(path: String) -> Result<SavedComparison, String> {
+    let text =
+        std::fs::read_to_string(&path).map_err(|err| format!("cannot read {path}: {err}"))?;
+    parse_saved_comparison(&text)
+}
+
 /// Parse Meld-compatible launch arguments, skipping the flags `tauri dev`
 /// appends through cargo (`--no-default-features --color always --`).
 pub fn build_launch_spec<I>(args: I) -> LaunchSpec
@@ -1326,6 +1430,7 @@ pub fn run() {
             open_images,
             image_diff,
             launch_spec,
+            read_comparison_file,
             paths_are_dirs
         ])
         .run(tauri::generate_context!())
@@ -1382,5 +1487,24 @@ mod tests {
         assert!(spec.blank);
         assert_eq!(spec.comparison_file.as_deref(), Some("one.meldcmp"));
         assert!(spec.comparisons.is_empty());
+    }
+
+    #[test]
+    fn parses_meld_comparison_file() {
+        let text =
+            "[Comparison]\ntype = File\nuris = file:///C:/work/a%20b.txt;file:///C:/work/c.txt\n";
+        let saved = parse_saved_comparison(text).expect("parse");
+        assert_eq!(saved.kind, "File");
+        #[cfg(windows)]
+        assert_eq!(saved.paths, vec!["C:/work/a b.txt", "C:/work/c.txt"]);
+        #[cfg(not(windows))]
+        assert_eq!(saved.paths, vec!["/C:/work/a b.txt", "/C:/work/c.txt"]);
+    }
+
+    #[test]
+    fn rejects_comparison_without_uris() {
+        let text = "[Comparison]\ntype = Folder\n";
+        assert!(parse_saved_comparison(text).is_err());
+        assert!(parse_saved_comparison("[Other]\ntype = File\nuris = file:///C:/a").is_err());
     }
 }

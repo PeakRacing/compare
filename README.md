@@ -6,12 +6,13 @@ built on a Rust engine with a Tauri 2 + React + CodeMirror 6 frontend.
 
 > Status: **v0.1 preview**. Two- and three-pane file comparison, recursive
 > folder comparison, Git/Mercurial/Subversion status and diff, image and
-> archive comparison, multi-tab navigation, preferences, syntax and intra-line
-> highlighting, sync points, patch export, recent comparisons, all-pane find,
-> folder columns, per-pane overview maps, drag-and-drop opening and
-> single-instance window reuse are implemented, plus a headless CLI. Remaining
-> parity gaps (Bzr/Darcs/CVS and extra archive helpers, comparison-file import)
-> are tracked in [docs/parity.md](docs/parity.md).
+> archive comparison (including 7-Zip helper formats), multi-tab navigation,
+> preferences, syntax and intra-line highlighting, sync points, patch export,
+> recent comparisons, all-pane find, folder columns, per-pane overview maps,
+> drag-and-drop opening, `.meldcmp` comparison files and single-instance window
+> reuse are implemented, plus a headless CLI. Remaining parity gaps
+> (Bzr/Darcs/CVS adapters, new-comparison dialog, VC update/push) are tracked in
+> [docs/parity.md](docs/parity.md).
 
 ## Why
 
