@@ -9,6 +9,7 @@
     "core:window:allow-destroy",
     "dialog:default",
     "dialog:allow-confirm",
-    "clipboard-manager:allow-write-text"
+    "clipboard-manager:allow-write-text",
+    "window-state:default"
   ]
 }
