@@ -120,6 +120,13 @@ import {
 type PaneSide = "left" | "right" | "local" | "merged" | "remote";
 type Mode = "pair" | "triple" | "folder" | "vc" | "image";
 
+type AskPrompt = {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+};
+
 type TabSnapshot = {
   id: number;
   title: string;
@@ -708,6 +715,7 @@ export default function App() {
   );
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [closePromptDocs, setClosePromptDocs] = useState<DocView[]>([]);
+  const [askPrompt, setAskPrompt] = useState<AskPrompt | null>(null);
   const [inactiveTabs, setInactiveTabs] = useState<TabSnapshot[]>([]);
   const currentTabId = useRef(1);
   const nextTabId = useRef(2);
@@ -964,13 +972,17 @@ export default function App() {
     return snapshotDocs(snapshot).map((doc) => doc.docId);
   }
 
-  function confirmDiscard(docs: DocView[]): boolean {
-    const dirty = docs.filter((doc) => doc.dirty && !doc.readonly);
-    if (dirty.length === 0) return true;
-    const names = dirty.map((doc) => doc.name).join(", ");
-    return window.confirm(
-      `Discard unsaved changes in ${names}?`,
-    );
+  function askConfirm(
+    title: string,
+    body: string,
+    confirmLabel: string,
+    onConfirm: () => void,
+  ) {
+    setAskPrompt({ title, body, confirmLabel, onConfirm });
+  }
+
+  function dirtyDocs(docs: DocView[]): DocView[] {
+    return docs.filter((doc) => doc.dirty && !doc.readonly);
   }
 
   function docsInUse(excluding: TabSnapshot | null = null): Set<number> {
@@ -1122,7 +1134,21 @@ export default function App() {
   }
 
   function closeTab(snapshot: TabSnapshot) {
-    if (!confirmDiscard(snapshotDocs(snapshot))) return;
+    const dirty = dirtyDocs(snapshotDocs(snapshot));
+    if (dirty.length > 0) {
+      const names = dirty.map((doc) => doc.name).join(", ");
+      askConfirm(
+        "Unsaved changes",
+        `Discard unsaved changes in ${names}?`,
+        "Discard and close tab",
+        () => performCloseTab(snapshot),
+      );
+      return;
+    }
+    performCloseTab(snapshot);
+  }
+
+  function performCloseTab(snapshot: TabSnapshot) {
     const used = docsInUse(snapshot);
     for (const docId of snapshotDocIds(snapshot)) {
       if (!used.has(docId)) void invoke("close_doc", { docId }).catch(() => {});
@@ -1135,7 +1161,21 @@ export default function App() {
       ...(pair ? [pair.left, pair.right] : []),
       ...(triple ? [triple.local, triple.merged, triple.remote] : []),
     ];
-    if (!confirmDiscard(activeDocs)) return;
+    const dirty = dirtyDocs(activeDocs);
+    if (dirty.length > 0) {
+      const names = dirty.map((doc) => doc.name).join(", ");
+      askConfirm(
+        "Unsaved changes",
+        `Discard unsaved changes in ${names}?`,
+        "Discard and close tab",
+        () => performCloseCurrentTab(activeDocs),
+      );
+      return;
+    }
+    performCloseCurrentTab(activeDocs);
+  }
+
+  function performCloseCurrentTab(activeDocs: DocView[]) {
     const ids = activeDocs.map((doc) => doc.docId);
     const used = new Set<number>();
     for (const tab of inactiveTabs) {
@@ -1857,7 +1897,19 @@ export default function App() {
   async function revertDoc(docId: number) {
     const doc = findDoc(docId);
     if (!doc) return;
-    if (doc.dirty && !window.confirm(`Discard changes in ${doc.name}?`)) return;
+    if (doc.dirty) {
+      askConfirm(
+        "Discard changes",
+        `Discard unsaved changes in ${doc.name}?`,
+        "Discard changes",
+        () => void performRevert(docId),
+      );
+      return;
+    }
+    await performRevert(docId);
+  }
+
+  async function performRevert(docId: number) {
     await waitForDoc(docId);
     try {
       const view = await invoke<DocView>("revert_doc", { docId });
@@ -2158,7 +2210,15 @@ export default function App() {
   async function deleteActiveFile() {
     const doc = docForSide(activeSide);
     if (!doc) return;
-    if (!window.confirm(`Move "${doc.path}" to the trash?`)) return;
+    askConfirm(
+      "Delete file",
+      `Move "${doc.path}" to the trash?`,
+      "Move to trash",
+      () => void performDelete(doc),
+    );
+  }
+
+  async function performDelete(doc: DocView) {
     try {
       await invoke("delete_doc", { docId: doc.docId });
       closeDocs();
@@ -3342,6 +3402,27 @@ export default function App() {
           onReset={resetPreferences}
           onClose={() => setPrefsOpen(false)}
         />
+      )}
+      {askPrompt && (
+        <div className="modal-backdrop">
+          <div className="close-prompt" role="dialog" aria-modal="true">
+            <h3>{askPrompt.title}</h3>
+            <p>{askPrompt.body}</p>
+            <div className="close-actions">
+              <button onClick={() => setAskPrompt(null)}>Cancel</button>
+              <button
+                className="danger"
+                onClick={() => {
+                  const run = askPrompt.onConfirm;
+                  setAskPrompt(null);
+                  run();
+                }}
+              >
+                {askPrompt.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {closePromptDocs.length > 0 && (
         <div className="modal-backdrop">
