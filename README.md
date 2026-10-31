@@ -5,13 +5,13 @@ clean-room reimplementation of [Meld](https://meldmerge.org/)'s feature set,
 built on a Rust engine with a Tauri 2 + React + CodeMirror 6 frontend.
 
 > Status: **v0.1 preview**. Two- and three-pane file comparison, recursive
-> folder comparison, Git status/diff/merge, image and archive comparison,
-> multi-tab navigation, preferences, syntax and intra-line highlighting, sync
-> points, patch export, recent comparisons, all-pane find, folder columns,
-> drag-and-drop opening and single-instance window reuse are implemented, plus
-> a headless CLI. Remaining parity gaps (extra VCS and archive helpers,
-> comparison-file import, overview map) are tracked in
-> [docs/parity.md](docs/parity.md).
+> folder comparison, Git/Mercurial/Subversion status and diff, image and
+> archive comparison, multi-tab navigation, preferences, syntax and intra-line
+> highlighting, sync points, patch export, recent comparisons, all-pane find,
+> folder columns, per-pane overview maps, drag-and-drop opening and
+> single-instance window reuse are implemented, plus a headless CLI. Remaining
+> parity gaps (Bzr/Darcs/CVS and extra archive helpers, comparison-file import)
+> are tracked in [docs/parity.md](docs/parity.md).
 
 ## Why
 

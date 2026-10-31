@@ -881,8 +881,7 @@ async fn vc_action(root: String, action: String, paths: Vec<String>) -> Result<(
         other => return Err(format!("unknown VC action {other}")),
     };
     tauri::async_runtime::spawn_blocking(move || {
-        ccmp_vc::git_action(std::path::Path::new(&root), action, &paths)
-            .map_err(|err| err.to_string())
+        ccmp_vc::action(std::path::Path::new(&root), action, &paths).map_err(|err| err.to_string())
     })
     .await
     .map_err(|err| format!("vc action task failed: {err}"))?
@@ -892,7 +891,7 @@ async fn vc_action(root: String, action: String, paths: Vec<String>) -> Result<(
 #[tauri::command]
 async fn vc_commit(root: String, message: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        ccmp_vc::git_commit(std::path::Path::new(&root), &message).map_err(|err| err.to_string())
+        ccmp_vc::commit(std::path::Path::new(&root), &message).map_err(|err| err.to_string())
     })
     .await
     .map_err(|err| format!("commit task failed: {err}"))?
@@ -946,7 +945,7 @@ async fn vc_compare(
         };
         if conflicted {
             let (ours, theirs) =
-                ccmp_vc::git_conflict_stages(&root_path, &path).map_err(|err| err.to_string())?;
+                ccmp_vc::conflict_stages(&root_path, &path).map_err(|err| err.to_string())?;
             let ours_doc = register_temp_readonly(&state, &ours)?;
             let theirs_doc = register_temp_readonly(&state, &theirs)?;
             let triple = compute_triple(&ours_doc.text, &working.text, &theirs_doc.text);
@@ -965,7 +964,7 @@ async fn vc_compare(
             let bytes = if untracked {
                 Vec::new()
             } else {
-                ccmp_vc::git_show_head(&root_path, &path)
+                ccmp_vc::show_head(&root_path, &path)
                     .map(|(bytes, _)| bytes)
                     .map_err(|err| err.to_string())?
             };

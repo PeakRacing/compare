@@ -172,6 +172,8 @@ pub fn status(path: &Path) -> Result<VcStatus, VcError> {
     let (kind, root) = detect(path).ok_or_else(|| VcError::NotARepository(path.to_path_buf()))?;
     match kind {
         VcKind::Git => git_status(&root),
+        VcKind::Mercurial => hg_status(&root),
+        VcKind::Subversion => svn_status(&root),
         other => Err(VcError::Unsupported(format!(
             "{} support is not implemented yet",
             other.as_str()
@@ -323,6 +325,231 @@ pub fn git_conflict_stages(root: &Path, path: &str) -> Result<(Vec<u8>, Vec<u8>)
     Ok((ours, theirs))
 }
 
+fn run(program: &str, root: &Path, args: &[&str]) -> Result<Vec<u8>, VcError> {
+    let output = Command::new(program)
+        .current_dir(root)
+        .args(args)
+        .output()?;
+    if !output.status.success() {
+        return Err(VcError::Command {
+            command: format!("{program} {}", args.join(" ")),
+            message: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        });
+    }
+    Ok(output.stdout)
+}
+
+fn hg_status(root: &Path) -> Result<VcStatus, VcError> {
+    let started = Instant::now();
+    let raw = String::from_utf8_lossy(&run("hg", root, &["status", "-A"])?).into_owned();
+    let branch = run("hg", root, &["branch"])
+        .ok()
+        .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned())
+        .filter(|branch| !branch.is_empty() && branch != "default");
+    Ok(VcStatus {
+        vcs: "hg".to_owned(),
+        root: root.to_string_lossy().into_owned(),
+        branch,
+        entries: parse_hg_status(&raw),
+        elapsed_ms: started.elapsed().as_millis() as u64,
+    })
+}
+
+pub(crate) fn parse_hg_status(raw: &str) -> Vec<VcEntry> {
+    let mut entries = Vec::new();
+    for line in raw.lines() {
+        let mut chars = line.chars();
+        let Some(code) = chars.next() else { continue };
+        let path = chars.as_str().trim_start();
+        if path.is_empty() {
+            continue;
+        }
+        let state = match code {
+            'M' => EntryState::Modified,
+            'A' => EntryState::New,
+            'R' => EntryState::Missing,
+            '!' => EntryState::Missing,
+            '?' => EntryState::Unversioned,
+            'I' => EntryState::Ignored,
+            'C' => EntryState::Conflict,
+            _ => continue,
+        };
+        entries.push(VcEntry {
+            path: path.replace('\\', "/"),
+            old_path: None,
+            state,
+        });
+    }
+    entries.sort_by(|left, right| left.path.cmp(&right.path));
+    entries
+}
+
+fn svn_status(root: &Path) -> Result<VcStatus, VcError> {
+    let started = Instant::now();
+    let raw = String::from_utf8_lossy(&run(
+        "svn",
+        root,
+        &["status", "--no-ignore", "--non-interactive"],
+    )?)
+    .into_owned();
+    let branch = run(
+        "svn",
+        root,
+        &["info", "--show-item", "relative-url", "--non-interactive"],
+    )
+    .ok()
+    .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned())
+    .filter(|branch| !branch.is_empty());
+    Ok(VcStatus {
+        vcs: "svn".to_owned(),
+        root: root.to_string_lossy().into_owned(),
+        branch,
+        entries: parse_svn_status(&raw),
+        elapsed_ms: started.elapsed().as_millis() as u64,
+    })
+}
+
+pub(crate) fn parse_svn_status(raw: &str) -> Vec<VcEntry> {
+    let mut entries = Vec::new();
+    for line in raw.lines() {
+        let bytes = line.as_bytes();
+        if bytes.len() < 9 {
+            continue;
+        }
+        let code = bytes[0] as char;
+        let path = line[8..].trim();
+        if path.is_empty() || code == ' ' {
+            continue;
+        }
+        let state = match code {
+            'M' => EntryState::Modified,
+            'A' => EntryState::New,
+            'D' => EntryState::Missing,
+            '!' => EntryState::Missing,
+            '?' => EntryState::Unversioned,
+            'I' => EntryState::Ignored,
+            'C' => EntryState::Conflict,
+            _ => continue,
+        };
+        entries.push(VcEntry {
+            path: path.replace('\\', "/"),
+            old_path: None,
+            state,
+        });
+    }
+    entries.sort_by(|left, right| left.path.cmp(&right.path));
+    entries
+}
+
+/// Run a version-control action against repository-relative paths.
+pub fn action(root: &Path, action: VcAction, paths: &[String]) -> Result<(), VcError> {
+    match detect(root).map(|(kind, _)| kind) {
+        Some(VcKind::Git) => git_action(root, action, paths),
+        Some(VcKind::Mercurial) => {
+            let (verb, extra): (&str, &[&str]) = match action {
+                VcAction::Add => ("add", &[]),
+                VcAction::Discard => ("revert", &["--no-backup"]),
+                VcAction::Remove => ("remove", &["--force"]),
+                VcAction::Unstage => {
+                    return Err(VcError::Unsupported(
+                        "Mercurial has no staging area".to_owned(),
+                    ));
+                }
+            };
+            let mut args: Vec<&str> = vec![verb];
+            args.extend_from_slice(extra);
+            args.extend(paths.iter().map(String::as_str));
+            run("hg", root, &args)?;
+            Ok(())
+        }
+        Some(VcKind::Subversion) => {
+            let (verb, extra): (&str, &[&str]) = match action {
+                VcAction::Add => ("add", &[]),
+                VcAction::Discard => ("revert", &[]),
+                VcAction::Remove => ("rm", &["--force"]),
+                VcAction::Unstage => {
+                    return Err(VcError::Unsupported(
+                        "Subversion has no staging area".to_owned(),
+                    ));
+                }
+            };
+            let mut args: Vec<&str> = vec![verb];
+            args.extend_from_slice(extra);
+            args.extend(paths.iter().map(String::as_str));
+            run("svn", root, &args)?;
+            Ok(())
+        }
+        Some(other) => Err(VcError::Unsupported(format!(
+            "{} support is not implemented yet",
+            other.as_str()
+        ))),
+        None => Err(VcError::NotARepository(root.to_path_buf())),
+    }
+}
+
+/// Commit the working copy with `message`.
+pub fn commit(root: &Path, message: &str) -> Result<(), VcError> {
+    match detect(root).map(|(kind, _)| kind) {
+        Some(VcKind::Git) => git_commit(root, message),
+        Some(VcKind::Mercurial) => {
+            run("hg", root, &["commit", "-m", message])?;
+            Ok(())
+        }
+        Some(VcKind::Subversion) => {
+            run("svn", root, &["commit", "-m", message, "--non-interactive"])?;
+            Ok(())
+        }
+        Some(other) => Err(VcError::Unsupported(format!(
+            "{} commit is not implemented",
+            other.as_str()
+        ))),
+        None => Err(VcError::NotARepository(root.to_path_buf())),
+    }
+}
+
+/// Return the committed version of a path.
+pub fn show_head(root: &Path, path: &str) -> Result<(Vec<u8>, String), VcError> {
+    match detect(root).map(|(kind, _)| kind) {
+        Some(VcKind::Git) => git_show_head(root, path),
+        Some(VcKind::Mercurial) => {
+            let bytes = run("hg", root, &["cat", "-r", ".", path])?;
+            Ok((bytes, file_name(path)))
+        }
+        Some(VcKind::Subversion) => {
+            let bytes = run(
+                "svn",
+                root,
+                &["cat", "-r", "BASE", path, "--non-interactive"],
+            )?;
+            Ok((bytes, file_name(path)))
+        }
+        Some(other) => Err(VcError::Unsupported(format!(
+            "{} comparison is not implemented",
+            other.as_str()
+        ))),
+        None => Err(VcError::NotARepository(root.to_path_buf())),
+    }
+}
+
+fn file_name(path: &str) -> String {
+    Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "repository".to_owned())
+}
+
+/// Return the two conflict stages (`ours`, `theirs`) for a path.
+pub fn conflict_stages(root: &Path, path: &str) -> Result<(Vec<u8>, Vec<u8>), VcError> {
+    match detect(root).map(|(kind, _)| kind) {
+        Some(VcKind::Git) => git_conflict_stages(root, path),
+        Some(other) => Err(VcError::Unsupported(format!(
+            "{} conflict stages are not supported",
+            other.as_str()
+        ))),
+        None => Err(VcError::NotARepository(root.to_path_buf())),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -384,5 +611,56 @@ mod tests {
             .find(|entry| entry.path == "untracked.txt")
             .unwrap();
         assert_eq!(untracked.state, EntryState::Unversioned);
+    }
+}
+
+#[cfg(test)]
+mod parse_tests {
+    use super::*;
+
+    #[test]
+    fn parses_mercurial_status() {
+        let raw = "M src/main.rs\nA added.txt\nR removed.txt\n! missing.txt\n? untracked.txt\nI build/out\nC conflict.txt\n";
+        let entries = parse_hg_status(raw);
+        assert_eq!(entries.len(), 7);
+        assert_eq!(entries[0].path, "added.txt");
+        assert_eq!(entries[0].state, EntryState::New);
+        let main = entries
+            .iter()
+            .find(|entry| entry.path == "src/main.rs")
+            .unwrap();
+        assert_eq!(main.state, EntryState::Modified);
+        let missing = entries
+            .iter()
+            .find(|entry| entry.path == "missing.txt")
+            .unwrap();
+        assert_eq!(missing.state, EntryState::Missing);
+        let ignored = entries
+            .iter()
+            .find(|entry| entry.path == "build/out")
+            .unwrap();
+        assert_eq!(ignored.state, EntryState::Ignored);
+    }
+
+    #[test]
+    fn parses_subversion_status() {
+        let raw = "M       src/main.rs\nA  +    added.txt\nD       removed.txt\n!       missing.txt\n?       untracked.txt\nI       build/out\nC       conflict.txt\n";
+        let entries = parse_svn_status(raw);
+        assert_eq!(entries.len(), 7);
+        let main = entries
+            .iter()
+            .find(|entry| entry.path == "src/main.rs")
+            .unwrap();
+        assert_eq!(main.state, EntryState::Modified);
+        let added = entries
+            .iter()
+            .find(|entry| entry.path == "added.txt")
+            .unwrap();
+        assert_eq!(added.state, EntryState::New);
+        let conflict = entries
+            .iter()
+            .find(|entry| entry.path == "conflict.txt")
+            .unwrap();
+        assert_eq!(conflict.state, EntryState::Conflict);
     }
 }

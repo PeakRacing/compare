@@ -39,8 +39,8 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | Folder | Copy left/right, delete, mark + compare-marked | done (copy both directions, trash delete with in-app confirmation, per-file marks and Compare marked opens one tab per pair) |
 | Folder | Flatten folders, auto-compare, summary bars | partial (tree/flatten toggle and footer summary; auto-compare pending) |
 | Folder | Archives (zip/tar built-in; 7z/rar/... helpers) | partial (zip + tar/gz/bz2/xz/zst built-in, read-only; helper formats pending) |
-| VC | Git/Hg/SVN/Bzr/Darcs/CVS states + filters | partial (git status/states/filters; other VCS pending) |
-| VC | Compare, add/unstage/remove/revert/resolve/delete-locally | partial (git compare/add/remove/discard/resolve; unstage pending) |
+| VC | Git/Hg/SVN/Bzr/Darcs/CVS states + filters | partial (git, Mercurial and Subversion status/states with filters; Bzr/Darcs/CVS pending) |
+| VC | Compare, add/unstage/remove/revert/resolve/delete-locally | partial (git, hg and svn compare/add/remove/discard and git resolve; unstage pending) |
 | VC | Commit/update/push dialogs, console output | partial (commit panel; update/push/console pending) |
 | VC | Conflict 3-pane merge with merge output | done (ours/merged/theirs, editable merged) |
 | VC | Left-is-local and merge-file-order preferences | planned |
