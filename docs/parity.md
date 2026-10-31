@@ -29,7 +29,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | Syntax highlighting + color schemes + language override | partial (Python/JS/TS/JSON; language override pending) |
 | File | Line numbers, whitespace, wrap, font, indent, zoom | partial (numbers/whitespace/wrap/current line/font zoom done; indent settings pending) |
 | File | Overview map (chunkmap/filemap) | planned |
-| File | Scroll lock + Meld-style vertical sync | done (chunk-mapped sync with echo lock; horizontal sync pending) |
+| File | Scroll lock + Meld-style vertical sync | done (chunk-mapped vertical + horizontal sync with echo lock) |
 | Folder | 2/3 recursive tree comparison | done (2/3 roots, lazy tree, open pair/triple on double-click) |
 | Folder | Same/Modified/New/Missing/Error + SameFiltered states | partial (all states except SameFiltered; populated by scanner) |
 | Folder | Columns: name/size/mtime/ISO/permissions | partial (name+size inline, mtime in tooltip; configurable columns pending) |
