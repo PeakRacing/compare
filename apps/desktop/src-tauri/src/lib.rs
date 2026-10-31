@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use base64::Engine as _;
+use ccmp_archive::extract as extract_archive;
 use ccmp_fs::{FolderCounts, FolderScan, Node, ScanOptions};
 use doc::{AppState, DocMeta, DocView, EditResult, TextEdit};
 use serde::Serialize;
@@ -88,12 +90,55 @@ pub struct FolderSummary {
     pub node_count: usize,
     pub elapsed_ms: u64,
     pub total_ms: u64,
+    pub readonly: bool,
 }
 
 struct FolderState {
     roots: Vec<PathBuf>,
+    display_roots: Vec<PathBuf>,
     options: ScanOptions,
     scan: FolderScan,
+    readonly: bool,
+    _extracted: Vec<tempfile::TempDir>,
+}
+
+struct PreparedRoots {
+    scan_roots: Vec<PathBuf>,
+    display_roots: Vec<PathBuf>,
+    extracted: Vec<tempfile::TempDir>,
+    readonly: bool,
+}
+
+fn prepare_roots(paths: &[PathBuf]) -> Result<PreparedRoots, String> {
+    let mut scan_roots = Vec::with_capacity(paths.len());
+    let mut display_roots = Vec::with_capacity(paths.len());
+    let mut extracted = Vec::new();
+    let mut readonly = false;
+    for path in paths {
+        let raw = path.to_string_lossy().into_owned();
+        if ccmp_archive::is_archive(&raw) {
+            let dir = tempfile::Builder::new()
+                .prefix("ccmp-archive-")
+                .tempdir()
+                .map_err(|err| format!("cannot create archive temp dir: {err}"))?;
+            extract_archive(path, dir.path()).map_err(|err| err.to_string())?;
+            scan_roots.push(dir.path().to_path_buf());
+            display_roots.push(path.clone());
+            extracted.push(dir);
+            readonly = true;
+        } else if path.is_dir() {
+            scan_roots.push(path.clone());
+            display_roots.push(path.clone());
+        } else {
+            return Err(format!("not a folder or supported archive: {raw}"));
+        }
+    }
+    Ok(PreparedRoots {
+        scan_roots,
+        display_roots,
+        extracted,
+        readonly,
+    })
 }
 
 #[derive(Default)]
@@ -110,7 +155,12 @@ impl FolderStore {
     }
 }
 
-fn folder_summary(scan: &FolderScan, roots: &[PathBuf], started: Instant) -> FolderSummary {
+fn folder_summary(
+    scan: &FolderScan,
+    roots: &[PathBuf],
+    readonly: bool,
+    started: Instant,
+) -> FolderSummary {
     let children = scan
         .children(scan.root)
         .iter()
@@ -127,6 +177,7 @@ fn folder_summary(scan: &FolderScan, roots: &[PathBuf], started: Instant) -> Fol
         node_count: scan.len(),
         elapsed_ms: scan.elapsed_ms,
         total_ms: started.elapsed().as_millis() as u64,
+        readonly,
     }
 }
 
@@ -469,19 +520,24 @@ async fn folder_open(
     let started = Instant::now();
     let roots = parse_folder_roots(&paths)?;
     let options = options.unwrap_or_default();
-    let scan_roots = roots.clone();
     let scan_options = options.clone();
-    let scan =
-        tauri::async_runtime::spawn_blocking(move || ccmp_fs::scan(&scan_roots, &scan_options))
-            .await
-            .map_err(|err| format!("folder scan task failed: {err}"))?
-            .map_err(|err| err.to_string())?;
+    let (prepared, scan) = tauri::async_runtime::spawn_blocking(move || {
+        let prepared = prepare_roots(&roots)?;
+        let scan =
+            ccmp_fs::scan(&prepared.scan_roots, &scan_options).map_err(|err| err.to_string())?;
+        Ok::<_, String>((prepared, scan))
+    })
+    .await
+    .map_err(|err| format!("folder scan task failed: {err}"))??;
 
-    let summary = folder_summary(&scan, &roots, started);
+    let summary = folder_summary(&scan, &prepared.display_roots, prepared.readonly, started);
     *store.lock()? = Some(FolderState {
-        roots,
+        roots: prepared.scan_roots,
+        display_roots: prepared.display_roots,
         options,
         scan,
+        readonly: prepared.readonly,
+        _extracted: prepared.extracted,
     });
     store.generation.fetch_add(1, Ordering::Relaxed);
     Ok(summary)
@@ -506,12 +562,12 @@ async fn folder_refresh(store: State<'_, FolderStore>) -> Result<FolderSummary, 
             .map_err(|err| format!("folder scan task failed: {err}"))?
             .map_err(|err| err.to_string())?;
 
-    let summary = folder_summary(&scan, &roots, started);
-    *store.lock()? = Some(FolderState {
-        roots,
-        options,
-        scan,
-    });
+    let mut guard = store.lock()?;
+    let state = guard
+        .as_mut()
+        .ok_or_else(|| "no folder comparison is open".to_owned())?;
+    state.scan = scan;
+    let summary = folder_summary(&state.scan, &state.display_roots, state.readonly, started);
     store.generation.fetch_add(1, Ordering::Relaxed);
     Ok(summary)
 }
@@ -568,6 +624,9 @@ async fn folder_copy(
         let state = guard
             .as_ref()
             .ok_or_else(|| "no folder comparison is open".to_owned())?;
+        if state.readonly {
+            return Err("archive comparisons are read-only".to_owned());
+        }
         let node = state
             .scan
             .node(node_id)
@@ -604,6 +663,9 @@ async fn folder_delete(
         let state = guard
             .as_ref()
             .ok_or_else(|| "no folder comparison is open".to_owned())?;
+        if state.readonly {
+            return Err("archive comparisons are read-only".to_owned());
+        }
         let node = state
             .scan
             .node(node_id)
@@ -777,6 +839,118 @@ fn initial_paths() -> Vec<String> {
 }
 
 /// Desktop entry point.
+/// One side of an image comparison.
+#[derive(Serialize)]
+pub struct ImageInfo {
+    /// Absolute path.
+    pub path: String,
+    /// File name.
+    pub name: String,
+    /// Pixel width.
+    pub width: u32,
+    /// Pixel height.
+    pub height: u32,
+    /// Byte size on disk.
+    pub size: u64,
+    /// MIME type of the embedded data.
+    pub mime: String,
+    /// `data:` URL with the image bytes.
+    pub data_url: String,
+}
+
+/// Result of opening two images.
+#[derive(Serialize)]
+pub struct ImagePair {
+    /// Left image.
+    pub left: ImageInfo,
+    /// Right image.
+    pub right: ImageInfo,
+    /// Time spent loading both images.
+    pub elapsed_ms: u64,
+}
+
+/// True when a path has a raster-image extension.
+pub fn is_image_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    [
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".ico",
+    ]
+    .iter()
+    .any(|ext| lower.ends_with(ext))
+}
+
+fn load_image_info(path: &str) -> Result<ImageInfo, String> {
+    let bytes = std::fs::read(path).map_err(|err| format!("cannot read {path}: {err}"))?;
+    if bytes.len() > 64 * 1024 * 1024 {
+        return Err(format!("{path} is larger than the 64 MiB image limit"));
+    }
+    let lower = path.to_ascii_lowercase();
+    let (mime, convert) = if lower.ends_with(".png") {
+        ("image/png", false)
+    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        ("image/jpeg", false)
+    } else if lower.ends_with(".gif") {
+        ("image/gif", false)
+    } else if lower.ends_with(".webp") {
+        ("image/webp", false)
+    } else if lower.ends_with(".bmp") {
+        ("image/bmp", true)
+    } else if lower.ends_with(".tif") || lower.ends_with(".tiff") {
+        ("image/tiff", true)
+    } else if lower.ends_with(".ico") {
+        ("image/x-icon", true)
+    } else {
+        return Err(format!("{path} is not a supported image"));
+    };
+    let reader = image::ImageReader::new(std::io::Cursor::new(&bytes))
+        .with_guessed_format()
+        .map_err(|err| format!("cannot inspect {path}: {err}"))?;
+    let (width, height) = reader
+        .into_dimensions()
+        .map_err(|err| format!("cannot decode {path}: {err}"))?;
+    let (data, mime) = if convert {
+        let decoded = image::load_from_memory(&bytes)
+            .map_err(|err| format!("cannot decode {path}: {err}"))?;
+        let mut encoded = std::io::Cursor::new(Vec::new());
+        decoded
+            .write_to(&mut encoded, image::ImageFormat::Png)
+            .map_err(|err| format!("cannot re-encode {path}: {err}"))?;
+        (encoded.into_inner(), "image/png".to_owned())
+    } else {
+        (bytes, mime.to_owned())
+    };
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&data);
+    Ok(ImageInfo {
+        path: path.to_owned(),
+        name: PathBuf::from(path)
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.to_owned()),
+        width,
+        height,
+        size: data.len() as u64,
+        mime: mime.clone(),
+        data_url: format!("data:{mime};base64,{encoded}"),
+    })
+}
+
+/// Open two images side by side.
+#[tauri::command]
+async fn open_images(left: String, right: String) -> Result<ImagePair, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let started = Instant::now();
+        let left_info = load_image_info(&left)?;
+        let right_info = load_image_info(&right)?;
+        Ok(ImagePair {
+            left: left_info,
+            right: right_info,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+        })
+    })
+    .await
+    .map_err(|err| format!("image task failed: {err}"))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -808,6 +982,7 @@ pub fn run() {
             vc_action,
             vc_commit,
             vc_compare,
+            open_images,
             initial_paths
         ])
         .run(tauri::generate_context!())

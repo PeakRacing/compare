@@ -15,6 +15,7 @@ import {
 } from "@codemirror/commands";
 import { FolderView, type FolderSummary } from "./FolderView";
 import { VcView, type VcEntry, type VcStatus } from "./VcView";
+import { ImagePairView, type ImageInfo } from "./ImageView";
 
 type ScanOptions = {
   ignore_case: boolean;
@@ -42,7 +43,12 @@ import {
 } from "./diff";
 
 type PaneSide = "left" | "right" | "local" | "merged" | "remote";
-type Mode = "pair" | "triple" | "folder" | "vc";
+type Mode = "pair" | "triple" | "folder" | "vc" | "image";
+type ImagePair = { left: ImageInfo; right: ImageInfo; elapsed_ms: number };
+
+function isImagePath(path: string): boolean {
+  return /\.(png|jpe?g|gif|webp|bmp|tiff?|ico)$/i.test(path);
+}
 
 type VcCompare = {
   kind: string;
@@ -245,6 +251,7 @@ export default function App() {
   const [vc, setVc] = useState<VcStatus | null>(null);
   const [vcBusy, setVcBusy] = useState(false);
   const [vcMessage, setVcMessage] = useState("");
+  const [images, setImages] = useState<ImagePair | null>(null);
   const [paneLabels, setPaneLabels] = useState<
     Partial<Record<PaneSide, string>>
   >({});
@@ -380,11 +387,36 @@ export default function App() {
     setMode("triple");
   }
 
-  async function openPaths(left: string, right: string) {
+  async function openImages(left: string, right: string) {
     setBusy(true);
     setError(null);
     setNotice(null);
     setPaneLabels({});
+    closeDocs();
+    try {
+      const result = await invoke<ImagePair>("open_images", { left, right });
+      setPair(null);
+      setTriple(null);
+      setImages(result);
+      setMode("image");
+      setElapsed(result.elapsed_ms);
+    } catch (err) {
+      setError(String(err));
+      setImages(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openPaths(left: string, right: string, readonly = false) {
+    if (isImagePath(left) && isImagePath(right)) {
+      return openImages(left, right);
+    }
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    setPaneLabels({});
+    setImages(null);
     closeDocs();
     try {
       const started = performance.now();
@@ -395,6 +427,21 @@ export default function App() {
         textFilters: textFiltersRef.current,
       });
       adoptPair(result);
+      if (readonly) {
+        await Promise.all([
+          invoke("set_doc_readonly", { docId: result.left.docId, readonly: true }),
+          invoke("set_doc_readonly", { docId: result.right.docId, readonly: true }),
+        ]);
+        setPair((current) =>
+          current
+            ? {
+                ...current,
+                left: { ...current.left, readonly: true },
+                right: { ...current.right, readonly: true },
+              }
+            : current,
+        );
+      }
       setElapsed(performance.now() - started);
     } catch (err) {
       setError(String(err));
@@ -404,11 +451,17 @@ export default function App() {
     }
   }
 
-  async function openTriple(local: string, merged: string, remote: string) {
+  async function openTriple(
+    local: string,
+    merged: string,
+    remote: string,
+    readonly = false,
+  ) {
     setBusy(true);
     setError(null);
     setNotice(null);
     setPaneLabels({});
+    setImages(null);
     closeDocs();
     try {
       const started = performance.now();
@@ -418,6 +471,23 @@ export default function App() {
         remote,
       });
       adoptTriple(result);
+      if (readonly) {
+        await Promise.all([
+          invoke("set_doc_readonly", { docId: result.local.docId, readonly: true }),
+          invoke("set_doc_readonly", { docId: result.merged.docId, readonly: true }),
+          invoke("set_doc_readonly", { docId: result.remote.docId, readonly: true }),
+        ]);
+        setTriple((current) =>
+          current
+            ? {
+                ...current,
+                local: { ...current.local, readonly: true },
+                merged: { ...current.merged, readonly: true },
+                remote: { ...current.remote, readonly: true },
+              }
+            : current,
+        );
+      }
       setElapsed(performance.now() - started);
     } catch (err) {
       setError(String(err));
@@ -465,6 +535,7 @@ export default function App() {
       });
       setPair(null);
       setTriple(null);
+      setImages(null);
       setFolder(summary);
       setMode("folder");
     } catch (err) {
@@ -490,17 +561,18 @@ export default function App() {
   }
 
   function openFolderPaths(paths: string[]) {
+    const readonly = folder?.readonly ?? false;
     if (paths.length >= 3) {
       setLocalPath(paths[0]);
       setMergedPath(paths[1]);
       setRemotePath(paths[2]);
-      void openTriple(paths[0], paths[1], paths[2]);
+      void openTriple(paths[0], paths[1], paths[2], readonly);
       return;
     }
     if (paths.length === 2) {
       setLeftPath(paths[0]);
       setRightPath(paths[1]);
-      void openPaths(paths[0], paths[1]);
+      void openPaths(paths[0], paths[1], readonly);
     }
   }
 
@@ -518,6 +590,7 @@ export default function App() {
       const status = await invoke<VcStatus>("vc_status", { path });
       setVc(status);
       setVcMessage("");
+      setImages(null);
       setMode("vc");
     } catch (err) {
       setError(String(err));
@@ -1376,6 +1449,19 @@ export default function App() {
             </span>
             <button onClick={() => setMode("pair")}>Files</button>
           </>
+        ) : mode === "image" ? (
+          <>
+            {picker("left", "Open left…", leftPath)}
+            {picker("right", "Open right…", rightPath)}
+            <button disabled={busy} onClick={() => void compare()}>
+              Compare
+            </button>
+            <button onClick={() => setMode("pair")}>Files</button>
+            <button onClick={() => void openFolders()}>Folders…</button>
+            <button onClick={() => (vc ? setMode("vc") : void openVc())}>
+              {vc ? "VC" : "VC…"}
+            </button>
+          </>
         ) : (
           <>
             {mode === "triple" ? (
@@ -1455,7 +1541,7 @@ export default function App() {
         )}
       </header>
 
-      {mode !== "folder" && (
+      {(mode === "pair" || mode === "triple") && (
         <div className="diffbar">
         <button
           disabled={!changes.length}
@@ -1630,7 +1716,22 @@ export default function App() {
         </div>
       )}
 
-      {mode === "vc" ? (
+      {mode === "image" ? (
+        <main className="image-main">
+          {images ? (
+            <ImagePairView
+              left={images.left}
+              right={images.right}
+              elapsedMs={images.elapsed_ms}
+            />
+          ) : (
+            <div className="welcome">
+              <h1>Compare images.</h1>
+              <p>Choose two image files to view them side by side.</p>
+            </div>
+          )}
+        </main>
+      ) : mode === "vc" ? (
         <main className="vc-main">
           {vc ? (
             <VcView
@@ -1698,7 +1799,24 @@ export default function App() {
         </main>
       )}
 
-      {mode === "vc" ? (
+      {mode === "image" ? (
+        <footer className="statusbar">
+          <span>
+            {images
+              ? `${images.left.name} · ${images.left.width}×${images.left.height}`
+              : "no images loaded"}
+          </span>
+          <span className="status-sep">|</span>
+          <span>
+            {images
+              ? `${images.right.name} · ${images.right.width}×${images.right.height}`
+              : ""}
+          </span>
+          <span className="status-right">
+            {images ? `${images.elapsed_ms} ms` : ""}
+          </span>
+        </footer>
+      ) : mode === "vc" ? (
         <footer className="statusbar">
           <span>
             {vc

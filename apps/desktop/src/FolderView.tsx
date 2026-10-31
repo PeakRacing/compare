@@ -47,6 +47,7 @@ export interface FolderSummary {
   node_count: number;
   elapsed_ms: number;
   total_ms: number;
+  readonly: boolean;
 }
 
 interface Row {

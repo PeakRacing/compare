@@ -16,10 +16,13 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2.7.4", features = [] }
 
 [dependencies]
+ccmp-archive.workspace = true
 ccmp-core.workspace = true
 ccmp-fs.workspace = true
 ccmp-io.workspace = true
 ccmp-vc.workspace = true
+base64.workspace = true
+image.workspace = true
 ropey.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -722,3 +722,96 @@ button.primary:hover:not(:disabled) {
 .state-unversioned { color: #4f9cf0; }
 .state-ignored { color: #6f8098; }
 .state-error { color: #ff5f5f; }
+
+.image-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.image-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: #0b0e14;
+}
+.image-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid #1c2533;
+  font-size: 11px;
+  color: #c7d5e8;
+}
+.image-zoom {
+  min-width: 48px;
+  text-align: center;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  color: #93a4bb;
+}
+.image-timing {
+  margin-left: auto;
+  color: #6f8098;
+}
+.image-panes {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.image-pane {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid #1c2533;
+}
+.image-pane:last-child {
+  border-right: none;
+}
+.image-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 12px;
+  border-bottom: 1px solid #1c2533;
+}
+.image-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12px;
+  cursor: grab;
+}
+.image-scroll:active {
+  cursor: grabbing;
+}
+.image-scroll.fit {
+  align-items: center;
+  cursor: default;
+}
+.image-scroll.fit img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.image-scroll img {
+  display: block;
+  user-select: none;
+  image-rendering: auto;
+  background:
+    linear-gradient(45deg, #12161d 25%, transparent 25%),
+    linear-gradient(-45deg, #12161d 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #12161d 75%),
+    linear-gradient(-45deg, transparent 75%, #12161d 75%);
+  background-size: 16px 16px;
+  background-position:
+    0 0,
+    0 8px,
+    8px -8px,
+    -8px 0;
+}

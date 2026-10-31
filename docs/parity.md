@@ -37,13 +37,13 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | Folder | Ignore symlinks | done |
 | Folder | Copy left/right, delete, mark + compare-marked | partial (copy direction + trash delete; mark/compare-marked pending) |
 | Folder | Flatten folders, auto-compare, summary bars | partial (footer summary; flatten/auto-compare pending) |
-| Folder | Archives (zip/tar built-in; 7z/rar/... helpers) | planned |
+| Folder | Archives (zip/tar built-in; 7z/rar/... helpers) | partial (zip + tar/gz/bz2/xz/zst built-in, read-only; helper formats pending) |
 | VC | Git/Hg/SVN/Bzr/Darcs/CVS states + filters | partial (git status/states/filters; other VCS pending) |
 | VC | Compare, add/unstage/remove/revert/resolve/delete-locally | partial (git compare/add/remove/discard/resolve; unstage pending) |
 | VC | Commit/update/push dialogs, console output | partial (commit panel; update/push/console pending) |
 | VC | Conflict 3-pane merge with merge output | done (ours/merged/theirs, editable merged) |
 | VC | Left-is-local and merge-file-order preferences | planned |
-| Image | Side-by-side image view, zoom/fit/pan | planned (M4) |
+| Image | Side-by-side image view, zoom/fit/pan | done |
 | Shell | New-comparison dialog, recent, preferences | planned (M5) |
 | Shell | Window state, theme, single instance | planned |
 | Shell | Save-confirm, help, about | planned |
