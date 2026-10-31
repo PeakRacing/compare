@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { EditorState, type Text } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import {
@@ -16,6 +17,7 @@ import {
 import { FolderView, type FolderSummary } from "./FolderView";
 import { VcView, type VcEntry, type VcStatus } from "./VcView";
 import { ImagePairView, type ImageInfo } from "./ImageView";
+import { PatchDialog } from "./PatchDialog";
 
 type ScanOptions = {
   ignore_case: boolean;
@@ -314,6 +316,9 @@ export default function App() {
   const [ignoreBlank, setIgnoreBlank] = useState(false);
   const [textFilterText, setTextFilterText] = useState("");
   const [syncPoints, setSyncPoints] = useState<SyncPoint[]>([]);
+  const [patch, setPatch] = useState<string | null>(null);
+  const [patchReverse, setPatchReverse] = useState(false);
+  const [patchBusy, setPatchBusy] = useState(false);
   const textFiltersRef = useRef<string[]>([]);
   const syncPointsRef = useRef<SyncPoint[]>([]);
   const [elapsed, setElapsed] = useState<number | null>(null);
@@ -805,6 +810,61 @@ export default function App() {
     scheduleDiff();
   }
 
+  async function loadPatch(reverse: boolean) {
+    const current = pairRef.current;
+    if (!current) return;
+    setPatchBusy(true);
+    try {
+      const text = await invoke<string>("format_patch", {
+        leftId: current.left.docId,
+        rightId: current.right.docId,
+        leftLabel: current.left.path,
+        rightLabel: current.right.path,
+        reverse,
+        context: 3,
+      });
+      setPatch(text);
+      setPatchReverse(reverse);
+    } catch (error) {
+      setError(String(error));
+    } finally {
+      setPatchBusy(false);
+    }
+  }
+
+  function openPatch() {
+    void loadPatch(patchReverse);
+  }
+
+  function closePatch() {
+    setPatch(null);
+  }
+
+  async function copyPatch() {
+    if (!patch) return;
+    try {
+      await writeText(patch);
+      setNotice("Patch copied to the clipboard.");
+    } catch (error) {
+      setError(String(error));
+    }
+  }
+
+  async function savePatch() {
+    if (!patch) return;
+    const path = await save({
+      defaultPath: "changes.patch",
+      filters: [{ name: "Patch", extensions: ["patch", "diff"] }],
+    });
+    if (!path || typeof path !== "string") return;
+    try {
+      await invoke("write_text_file", { path, contents: patch });
+      setNotice(`Patch saved to ${path}`);
+    } catch (error) {
+      setError(String(error));
+    }
+  }
+
   function scheduleDiff() {
     if (diffTimer.current !== null) window.clearTimeout(diffTimer.current);
     diffTimer.current = window.setTimeout(() => {
@@ -1263,7 +1323,7 @@ export default function App() {
     const doc = docForSide(activeSide);
     if (!doc) return;
     try {
-      await navigator.clipboard.writeText(doc.path);
+      await writeText(doc.path);
       setNotice("Copied path");
     } catch {
       setNotice(doc.path);
@@ -1937,16 +1997,26 @@ export default function App() {
             scheduleDiff();
           }}
         />
-        <button title="Add a sync point at the active line" onClick={addSyncPoint}>
-          Add sync
-        </button>
-        {syncPoints.length > 0 && (
-          <button
-            title="Remove all sync points"
-            onClick={clearSyncPoints}
-          >
-            Clear sync ({syncPoints.length})
-          </button>
+        {mode === "pair" && (
+          <>
+            <button
+              title="Add a sync point at the active line"
+              onClick={addSyncPoint}
+            >
+              Add sync
+            </button>
+            {syncPoints.length > 0 && (
+              <button
+                title="Remove all sync points"
+                onClick={clearSyncPoints}
+              >
+                Clear sync ({syncPoints.length})
+              </button>
+            )}
+            <button title="Format as a unified patch" onClick={openPatch}>
+              Patch
+            </button>
+          </>
         )}
         <button title="Find in active pane (Ctrl+F)" onClick={findInActive}>
           Find…
@@ -2212,6 +2282,17 @@ export default function App() {
           </span>
         </footer>
       ) : null}
+      {patch !== null && (
+        <PatchDialog
+          text={patch}
+          reverse={patchReverse}
+          busy={patchBusy}
+          onReverse={(value) => void loadPatch(value)}
+          onCopy={() => void copyPatch()}
+          onSave={() => void savePatch()}
+          onClose={closePatch}
+        />
+      )}
     </div>
   );
 }

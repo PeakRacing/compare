@@ -43,6 +43,7 @@ thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 imara-diff = "0.2.0"
+similar = "3"
 ropey = "1.6.1"
 encoding_rs = "0.8.44"
 chardetng = "1.0.0"

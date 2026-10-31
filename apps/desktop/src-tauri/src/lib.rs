@@ -400,6 +400,44 @@ fn doc_text(state: State<'_, Arc<AppState>>, doc_id: u64) -> Result<String, Stri
     state.text(doc_id)
 }
 
+/// Build a unified diff between two documents for the patch dialog.
+#[tauri::command]
+async fn format_patch(
+    state: State<'_, Arc<AppState>>,
+    left_id: u64,
+    right_id: u64,
+    left_label: String,
+    right_label: String,
+    reverse: bool,
+    context: Option<usize>,
+) -> Result<String, String> {
+    let state = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (left, right) = state.texts_of(left_id, right_id)?;
+        let (from, to, from_label, to_label) = if reverse {
+            (right, left, right_label, left_label)
+        } else {
+            (left, right, left_label, right_label)
+        };
+        let diff = similar::TextDiff::from_lines(&from, &to);
+        Ok::<String, String>(
+            diff.unified_diff()
+                .context_radius(context.unwrap_or(3))
+                .header(&from_label, &to_label)
+                .to_string(),
+        )
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Write a generated patch (or any text) to a user-chosen path.
+#[tauri::command]
+fn write_text_file(path: String, contents: String) -> Result<(), String> {
+    std::fs::write(&path, contents.as_bytes())
+        .map_err(|error| format!("cannot write {path}: {error}"))
+}
+
 /// Auto-merge LOCAL and REMOTE changes into the middle document.
 #[tauri::command]
 async fn auto_merge(
@@ -1077,6 +1115,7 @@ pub fn run() {
         .manage(AppState::new())
         .manage(FolderStore::default())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
             open_pair,
             diff_docs,
@@ -1092,6 +1131,8 @@ pub fn run() {
             revert_doc,
             set_doc_readonly,
             close_doc,
+            format_patch,
+            write_text_file,
             swap_docs,
             delete_doc,
             open_path,
