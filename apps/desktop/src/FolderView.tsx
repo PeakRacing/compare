@@ -57,6 +57,7 @@ interface Row {
 
 const ROW_HEIGHT = 22;
 const OVERSCAN = 10;
+const AUTO_COMPARE_LIMIT = 40;
 
 function formatSize(size: number): string {
   if (size < 1024) return `${size} B`;
@@ -331,6 +332,49 @@ export function FolderView({
     }
   }
 
+  async function compareAllDifferent() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const nodes = await invoke<FolderNode[]>("folder_flat");
+      const targets = nodes.filter(
+        (node) =>
+          !node.is_dir &&
+          node.states.includes("modified") &&
+          node.entries.filter(Boolean).length >= 2,
+      );
+      if (!targets.length) {
+        onNotice("No differing files to compare");
+        return;
+      }
+      if (targets.length > AUTO_COMPARE_LIMIT) {
+        onNotice(
+          `${targets.length} differing files is too many to open at once (limit ${AUTO_COMPARE_LIMIT})`,
+        );
+        return;
+      }
+      let opened = 0;
+      for (const node of targets) {
+        const nodeSides = node.entries
+          .map((entry, index) => (entry ? index : -1))
+          .filter((index) => index >= 0);
+        const paths = await Promise.all(
+          nodeSides.map((side) =>
+            invoke<string>("folder_path", { nodeId: node.id, side }),
+          ),
+        );
+        onOpenPaths(paths);
+        opened += 1;
+        await new Promise((resolve) => setTimeout(resolve, 120));
+      }
+      onNotice(`Opened ${opened} differing file comparison(s)`);
+    } catch (error) {
+      onNotice(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function toggleState(state: RowState) {
     setVisibleStates((previous) => {
       const next = new Set(previous);
@@ -370,6 +414,13 @@ export function FolderView({
           onClick={() => void compareMarked()}
         >
           Compare marked ({marked.size})
+        </button>
+        <button
+          type="button"
+          disabled={busy || summary.counts.modified === 0}
+          onClick={() => void compareAllDifferent()}
+        >
+          Compare differing ({summary.counts.modified})
         </button>
         <button
           type="button"
