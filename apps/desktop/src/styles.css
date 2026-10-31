@@ -371,6 +371,47 @@ button.primary:hover:not(:disabled) {
   font-size: 11px;
 }
 
+.find-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: #121821;
+  flex: 0 0 auto;
+}
+
+.find-bar .find-input {
+  width: 240px;
+  background: #161b22;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 7px;
+  font-size: 12px;
+}
+
+.find-bar .find-flag {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.find-bar .find-count {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  min-width: 58px;
+}
+
+.find-bar button {
+  padding: 2px 8px;
+  font-size: 11.5px;
+  border-radius: 4px;
+}
+
 .diffbar .goto-form {
   display: flex;
 }

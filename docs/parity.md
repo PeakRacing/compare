@@ -22,7 +22,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | Next/prev change, diff, conflict | done (change + conflict navigation; prev/next-diff shortcut pending) |
 | File | Merge all left/right/all | done (auto-merge, pull all, resolve all) |
 | File | Sync points | done (add/clear at active line; segment-aligned diff) |
-| File | Find/replace with regex/case/wrap, cross-pane | partial (per-pane CM6 panel; cross-pane pending) |
+| File | Find/replace with regex/case/wrap, cross-pane | partial (per-pane CM6 panel for replace; all-pane find bar with case/regex, counts and F3 navigation) |
 | File | Go to line | done |
 | File | Format as patch (any pane pair) | partial (2-pane unified patch, reverse, copy/save; 3-way pair choice pending) |
 | File | Text filters, ignore blank lines | done (regex text filters + blank-line ignore) |

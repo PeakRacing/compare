@@ -105,6 +105,14 @@ export interface CharMark {
 
 export const setCharMarks = StateEffect.define<CharMark[]>();
 
+export interface FindMark {
+  from: number;
+  to: number;
+  current: boolean;
+}
+
+export const setFindMarks = StateEffect.define<FindMark[]>();
+
 interface WordToken {
   start: number;
   end: number;
@@ -454,6 +462,43 @@ function makeCharField(): StateField<DecorationSet> {
   });
 }
 
+function buildFindDecorations(marks: FindMark[], doc: EditorState["doc"]): DecorationSet {
+  const builder = new RangeSetBuilder<Decoration>();
+  const sorted = marks
+    .filter((mark) => mark.to > mark.from)
+    .slice()
+    .sort((left, right) => left.from - right.from || left.to - right.to);
+  let previousTo = 0;
+  for (const mark of sorted) {
+    const from = Math.max(0, Math.min(mark.from, doc.length));
+    const to = Math.max(from, Math.min(mark.to, doc.length));
+    if (to <= from || from < previousTo) continue;
+    builder.add(
+      from,
+      to,
+      Decoration.mark({ class: mark.current ? "ccmp-find-current" : "ccmp-find" }),
+    );
+    previousTo = to;
+  }
+  return builder.finish();
+}
+
+function makeFindField(): StateField<DecorationSet> {
+  return StateField.define<DecorationSet>({
+    create: () => Decoration.none,
+    update(value, tr) {
+      let next = value.map(tr.changes);
+      for (const effect of tr.effects) {
+        if (effect.is(setFindMarks)) {
+          next = buildFindDecorations(effect.value, tr.state.doc);
+        }
+      }
+      return next;
+    },
+    provide: (field) => EditorView.decorations.from(field),
+  });
+}
+
 const sharedTheme = EditorView.theme(
   {
     "&": {
@@ -512,6 +557,15 @@ const sharedTheme = EditorView.theme(
     },
     ".ccmp-word-mod": {
       backgroundColor: "rgba(210, 153, 34, 0.5)",
+      borderRadius: "2px",
+    },
+    ".ccmp-find": {
+      backgroundColor: "rgba(210, 153, 34, 0.35)",
+      borderRadius: "2px",
+    },
+    ".ccmp-find-current": {
+      backgroundColor: "rgba(210, 153, 34, 0.85)",
+      outline: "1px solid #f0b429",
       borderRadius: "2px",
     },
     ".cm-panels": {
@@ -626,5 +680,6 @@ export function paneExtensions(
     languageCompartment.of([]),
     makeHighlightField(),
     makeCharField(),
+    makeFindField(),
   ];
 }

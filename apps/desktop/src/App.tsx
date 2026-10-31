@@ -98,6 +98,7 @@ import {
   loadLanguageFor,
   paneExtensions,
   setCharMarks,
+  setFindMarks,
   setHighlights,
   viewOptionExtensions,
   viewOptionsCompartment,
@@ -118,6 +119,8 @@ import {
 } from "./diff";
 
 type PaneSide = "left" | "right" | "local" | "merged" | "remote";
+
+type FindHit = { side: PaneSide; from: number; to: number };
 type Mode = "pair" | "triple" | "folder" | "vc" | "image";
 
 type AskPrompt = {
@@ -734,6 +737,13 @@ export default function App() {
   const [activeSide, setActiveSide] = useState<PaneSide>("left");
   const [cursors, setCursors] = useState<Partial<Record<PaneSide, Cursor>>>({});
   const [gotoValue, setGotoValue] = useState<string | null>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findCase, setFindCase] = useState(false);
+  const [findRegex, setFindRegex] = useState(false);
+  const [findIndex, setFindIndex] = useState(0);
+  const [findMatches, setFindMatches] = useState<FindHit[]>([]);
+  const [findVersion, setFindVersion] = useState(0);
   const views = useRef<Partial<Record<PaneSide, EditorView | null>>>({});
   const syncLock = useRef(0);
   const ignoreBlankRef = useRef(false);
@@ -750,6 +760,16 @@ export default function App() {
   const pushRef = useRef<(from: "left" | "right") => void>(() => {});
   const deleteRef = useRef<() => void>(() => {});
   const changeActions = useRef({ next: () => {}, previous: () => {} });
+  const findActions = useRef({
+    open: () => {},
+    next: () => {},
+    previous: () => {},
+    close: () => {},
+  });
+  const findMatchesRef = useRef<FindHit[]>([]);
+  const findIndexRef = useRef(0);
+  const findOpenRef = useRef(false);
+  findOpenRef.current = findOpen;
 
   swapRef.current = () => void swapFiles();
   pushRef.current = (from) => void pushFile(from);
@@ -825,6 +845,66 @@ export default function App() {
     // Character marks follow chunk boundaries; plain text edits shift existing
     // decorations through CodeMirror's change mapping until the next diff lands.
   }, [pair?.left.docId, pair?.right.docId, pair?.chunks]);
+
+  useEffect(() => {
+    if (!findOpen || findQuery.length === 0) {
+      setFindMatches((prev) => (prev.length === 0 ? prev : []));
+      setFindIndex((prev) => (prev === 0 ? prev : 0));
+      return;
+    }
+    let pattern: RegExp;
+    try {
+      const source = findRegex
+        ? findQuery
+        : findQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      pattern = new RegExp(source, findCase ? "gu" : "giu");
+    } catch {
+      setFindMatches([]);
+      return;
+    }
+    const hits: FindHit[] = [];
+    for (const side of visibleSides()) {
+      const view = views.current[side];
+      if (!view) continue;
+      const text = view.state.doc.toString();
+      pattern.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      while ((match = pattern.exec(text)) !== null) {
+        if (match[0].length === 0) {
+          pattern.lastIndex += 1;
+          continue;
+        }
+        hits.push({ side, from: match.index, to: match.index + match[0].length });
+        if (hits.length >= 5000) break;
+      }
+      if (hits.length >= 5000) break;
+    }
+    setFindMatches(hits);
+    setFindIndex((prev) =>
+      hits.length === 0 ? 0 : Math.min(prev, hits.length - 1),
+    );
+  }, [findOpen, findQuery, findCase, findRegex, findVersion, pair, triple, mode]);
+
+  useEffect(() => {
+    findMatchesRef.current = findMatches;
+    findIndexRef.current = findIndex;
+    const current = findMatches[findIndex];
+    for (const side of visibleSides()) {
+      const view = views.current[side];
+      if (!view) continue;
+      const marks = findMatches
+        .filter((hit) => hit.side === side)
+        .map((hit) => ({
+          from: hit.from,
+          to: hit.to,
+          current:
+            current !== undefined &&
+            hit.side === current.side &&
+            hit.from === current.from,
+        }));
+      view.dispatch({ effects: setFindMarks.of(marks) });
+    }
+  }, [findMatches, findIndex, pair, triple, mode]);
 
   function updateViewOptions(patch: Partial<ViewOptions>) {
     setViewOptions((prev) => ({ ...prev, ...patch }));
@@ -2193,6 +2273,12 @@ export default function App() {
     return views.current[activeSide] ?? null;
   }
 
+  function visibleSides(): PaneSide[] {
+    if (mode === "pair") return ["left", "right"];
+    if (mode === "triple") return ["local", "merged", "remote"];
+    return [];
+  }
+
   function docForSide(side: PaneSide): DocView | null {
     const currentPair = pairRef.current;
     const currentTriple = tripleRef.current;
@@ -2299,6 +2385,48 @@ export default function App() {
     view.focus();
     openSearchPanel(view);
   }
+
+  function openFindAll() {
+    setFindOpen(true);
+    setFindVersion((value) => value + 1);
+  }
+
+  function closeFind() {
+    setFindOpen(false);
+    setFindMatches([]);
+  }
+
+  function gotoFind(index: number) {
+    const hits = findMatchesRef.current;
+    if (hits.length === 0) return;
+    const next = ((index % hits.length) + hits.length) % hits.length;
+    findIndexRef.current = next;
+    setFindIndex(next);
+    const hit = hits[next];
+    const view = views.current[hit.side];
+    if (!view) return;
+    setActiveSide(hit.side);
+    view.dispatch({
+      selection: { anchor: hit.from, head: hit.to },
+      effects: EditorView.scrollIntoView(hit.from, { y: "center" }),
+    });
+    view.focus();
+  }
+
+  function findNext() {
+    gotoFind(findIndexRef.current + 1);
+  }
+
+  function findPrevious() {
+    gotoFind(findIndexRef.current - 1);
+  }
+
+  findActions.current = {
+    open: openFindAll,
+    next: findNext,
+    previous: findPrevious,
+    close: closeFind,
+  };
 
   function goToLine() {
     const view = activeEditor();
@@ -2486,9 +2614,19 @@ export default function App() {
       } else if (mod && !event.altKey && event.key.toLowerCase() === "e") {
         event.preventDefault();
         changeActions.current.previous();
+      } else if (event.key === "Escape" && findOpenRef.current) {
+        event.preventDefault();
+        findActions.current.close();
+      } else if (mod && event.shiftKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        findActions.current.open();
       } else if (mod && event.key.toLowerCase() === "f") {
         event.preventDefault();
         findInActive();
+      } else if (event.key === "F3") {
+        event.preventDefault();
+        if (event.shiftKey) findActions.current.previous();
+        else findActions.current.next();
       } else if (mod && event.key.toLowerCase() === "i") {
         event.preventDefault();
         goToLine();
@@ -3177,6 +3315,12 @@ export default function App() {
         <button title="Find in active pane (Ctrl+F)" onClick={findInActive}>
           Find…
         </button>
+        <button
+          title="Find in every pane (Ctrl+Shift+F, F3)"
+          onClick={openFindAll}
+        >
+          Find all
+        </button>
         <button title="Go to line in active pane (Ctrl+I)" onClick={goToLine}>
           Line…
         </button>
@@ -3258,6 +3402,63 @@ export default function App() {
         </span>
         <span className="active-side">active: {activeSide}</span>
       </div>
+      )}
+
+      {(mode === "pair" || mode === "triple") && findOpen && (
+        <div className="find-bar">
+          <input
+            autoFocus
+            className="find-input"
+            placeholder="Find in every pane"
+            value={findQuery}
+            onChange={(event) => setFindQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                if (event.shiftKey) findPrevious();
+                else findNext();
+              } else if (event.key === "Escape") {
+                closeFind();
+              }
+            }}
+          />
+          <label className="find-flag">
+            <input
+              type="checkbox"
+              checked={findCase}
+              onChange={(event) => setFindCase(event.target.checked)}
+            />
+            case
+          </label>
+          <label className="find-flag">
+            <input
+              type="checkbox"
+              checked={findRegex}
+              onChange={(event) => setFindRegex(event.target.checked)}
+            />
+            regex
+          </label>
+          <span className="find-count">
+            {findMatches.length > 0
+              ? `${findIndex + 1} / ${findMatches.length}`
+              : "0 / 0"}
+          </span>
+          <button
+            title="Previous match (Shift+F3)"
+            disabled={findMatches.length === 0}
+            onClick={findPrevious}
+          >
+            Prev
+          </button>
+          <button
+            title="Next match (F3)"
+            disabled={findMatches.length === 0}
+            onClick={findNext}
+          >
+            Next
+          </button>
+          <button onClick={closeFind}>Close</button>
+        </div>
       )}
 
       {notice && (
