@@ -1101,6 +1101,92 @@ pub struct ImagePair {
     pub elapsed_ms: u64,
 }
 
+/// Pixel-level difference between two images.
+#[derive(Serialize)]
+pub struct ImageDiff {
+    /// Pixel width (left image).
+    pub width: u32,
+    /// Pixel height (left image).
+    pub height: u32,
+    /// Number of pixels that differ beyond the tolerance.
+    pub different: u64,
+    /// Total number of pixels compared.
+    pub total: u64,
+    /// `different / total`, 0 when the dimensions do not match.
+    pub ratio: f64,
+    /// `data:` URL of a PNG visualising the difference.
+    pub data_url: Option<String>,
+    /// Explanatory note, for example when the dimensions differ.
+    pub message: Option<String>,
+}
+
+/// Compare two images pixel by pixel and return a visual difference map.
+#[tauri::command]
+async fn image_diff(left: String, right: String) -> Result<ImageDiff, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let left_image = image::open(&left)
+            .map_err(|err| format!("cannot decode {left}: {err}"))?
+            .to_rgba8();
+        let right_image = image::open(&right)
+            .map_err(|err| format!("cannot decode {right}: {err}"))?
+            .to_rgba8();
+        let (width, height) = left_image.dimensions();
+        let total = u64::from(width) * u64::from(height);
+        if left_image.dimensions() != right_image.dimensions() {
+            let (right_width, right_height) = right_image.dimensions();
+            return Ok(ImageDiff {
+                width,
+                height,
+                different: 0,
+                total,
+                ratio: 0.0,
+                data_url: None,
+                message: Some(format!(
+                    "dimensions differ: {width} × {height} vs {right_width} × {right_height}"
+                )),
+            });
+        }
+        if total > 80_000_000 {
+            return Err("image is too large to diff (80 megapixel limit)".to_owned());
+        }
+        let mut output = image::RgbaImage::new(width, height);
+        let mut different = 0u64;
+        for y in 0..height {
+            for x in 0..width {
+                let a = left_image.get_pixel(x, y);
+                let b = right_image.get_pixel(x, y);
+                let delta = (0..3)
+                    .map(|channel| (i32::from(a[channel]) - i32::from(b[channel])).unsigned_abs())
+                    .max()
+                    .unwrap_or(0);
+                if delta > 8 {
+                    different += 1;
+                    output.put_pixel(x, y, image::Rgba([239, 68, 68, 255]));
+                } else {
+                    let grey = (a[0] / 4).max(12);
+                    output.put_pixel(x, y, image::Rgba([grey, grey, grey, 255]));
+                }
+            }
+        }
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgba8(output)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .map_err(|err| format!("cannot encode the difference image: {err}"))?;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&png);
+        Ok(ImageDiff {
+            width,
+            height,
+            different,
+            total,
+            ratio: different as f64 / total as f64,
+            data_url: Some(format!("data:image/png;base64,{encoded}")),
+            message: None,
+        })
+    })
+    .await
+    .map_err(|err| format!("image diff failed: {err}"))?
+}
+
 /// True when a path has a raster-image extension.
 pub fn is_image_path(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
@@ -1222,6 +1308,7 @@ pub fn run() {
             vc_commit,
             vc_compare,
             open_images,
+            image_diff,
             launch_spec
         ])
         .run(tauri::generate_context!())

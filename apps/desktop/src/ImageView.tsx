@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 
 export type ImageInfo = {
   path: string;
@@ -8,6 +9,16 @@ export type ImageInfo = {
   size: number;
   mime: string;
   data_url: string;
+};
+
+export type ImageDiff = {
+  width: number;
+  height: number;
+  different: number;
+  total: number;
+  ratio: number;
+  data_url: string | null;
+  message: string | null;
 };
 
 type Props = {
@@ -113,6 +124,32 @@ export function ImagePairView({ left, right, elapsedMs }: Props) {
   const [zoom, setZoom] = useState(100);
   const [rightZoom, setRightZoom] = useState(100);
   const [synced, setSynced] = useState(true);
+  const [diff, setDiff] = useState<ImageDiff | null>(null);
+  const [diffBusy, setDiffBusy] = useState(false);
+  const [showDiff, setShowDiff] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setDiff(null);
+    setShowDiff(false);
+    setDiffBusy(true);
+    void invoke<ImageDiff>("image_diff", {
+      left: left.path,
+      right: right.path,
+    })
+      .then((result) => {
+        if (!cancelled) setDiff(result);
+      })
+      .catch(() => {
+        if (!cancelled) setDiff(null);
+      })
+      .finally(() => {
+        if (!cancelled) setDiffBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [left.path, right.path]);
 
   const setBoth = (next: number) => {
     setFit(false);
@@ -135,9 +172,31 @@ export function ImagePairView({ left, right, elapsedMs }: Props) {
           />
           sync
         </label>
+        <button
+          disabled={diffBusy || !diff?.data_url}
+          className={showDiff ? "active" : ""}
+          title="Show pixels that differ"
+          onClick={() => setShowDiff((value) => !value)}
+        >
+          Difference
+        </button>
+        <span className="image-diff-stat">
+          {diffBusy
+            ? "diffing…"
+            : diff
+              ? diff.message
+                ? diff.message
+                : `${diff.different} px differ (${(diff.ratio * 100).toFixed(2)}%)`
+              : "difference unavailable"}
+        </span>
         <span className="image-timing">{elapsedMs} ms</span>
       </div>
-      <div className="image-panes">
+      {showDiff && diff?.data_url ? (
+        <div className="image-diff-pane">
+          <img src={diff.data_url} alt="pixel difference" draggable={false} />
+        </div>
+      ) : (
+        <div className="image-panes">
         <ImagePane
           info={left}
           zoom={synced ? zoom : 100}
@@ -158,7 +217,8 @@ export function ImagePairView({ left, right, elapsedMs }: Props) {
             }
           }}
         />
-      </div>
+        </div>
+      )}
     </div>
   );
 }

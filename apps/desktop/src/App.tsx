@@ -1428,6 +1428,11 @@ export default function App() {
       setPair(null);
       setTriple(null);
       setImages(result);
+      setLeftPath(left);
+      setRightPath(right);
+      setLocalPath("");
+      setMergedPath("");
+      setRemotePath("");
       setMode("image");
       setElapsed(result.elapsed_ms);
       rememberRecent("image", [left, right]);

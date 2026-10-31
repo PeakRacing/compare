@@ -45,6 +45,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | VC | Conflict 3-pane merge with merge output | done (ours/merged/theirs, editable merged) |
 | VC | Left-is-local and merge-file-order preferences | planned |
 | Image | Side-by-side image view, zoom/fit/pan | done |
+| Image | Pixel-level difference view | done (difference map with changed-pixel count and ratio; differing dimensions reported) |
 | Shell | New-comparison dialog, recent, preferences | partial (recent comparisons and a preferences modal for editor, comparison and folder options done; new-comparison dialog pending) |
 | Shell | Window state, theme, single instance | planned |
 | Shell | Save-confirm, help, about | partial (in-app confirmations for window/tab close, revert and delete-to-trash; help/about pending) |
