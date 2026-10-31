@@ -198,15 +198,31 @@ impl FolderScan {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ScanOptions {
     /// Match names case-insensitively across sides.
+    #[serde(default)]
     pub ignore_case: bool,
     /// Skip symbolic links entirely.
+    #[serde(default)]
     pub ignore_symlinks: bool,
     /// Compare size and modification time instead of contents.
+    #[serde(default)]
     pub shallow: bool,
     /// Allowed mtime difference in shallow mode, in milliseconds.
+    #[serde(default = "default_time_resolution")]
     pub time_resolution_ms: i64,
     /// Safety limit on the number of entries per root.
+    #[serde(default = "default_max_entries")]
     pub max_entries: usize,
+    /// Shell-glob filename filters; matching files are skipped.
+    #[serde(default)]
+    pub excludes: Vec<String>,
+}
+
+fn default_time_resolution() -> i64 {
+    100
+}
+
+fn default_max_entries() -> usize {
+    200_000
 }
 
 impl Default for ScanOptions {
@@ -215,8 +231,9 @@ impl Default for ScanOptions {
             ignore_case: false,
             ignore_symlinks: false,
             shallow: false,
-            time_resolution_ms: 100,
-            max_entries: 200_000,
+            time_resolution_ms: default_time_resolution(),
+            max_entries: default_max_entries(),
+            excludes: Vec::new(),
         }
     }
 }
@@ -298,6 +315,16 @@ fn walk_root(root: &Path, options: &ScanOptions) -> Result<BTreeMap<String, RawE
         }
 
         let is_dir = entry.file_type().is_dir();
+        if !is_dir {
+            let name = entry.file_name().to_string_lossy();
+            if options
+                .excludes
+                .iter()
+                .any(|pattern| glob_match(pattern, &name, options.ignore_case))
+            {
+                continue;
+            }
+        }
         let meta = fs::symlink_metadata(path).ok();
         let link_target = if is_symlink {
             fs::read_link(path)
@@ -740,6 +767,151 @@ pub fn trash_path(path: &Path) -> Result<(), FsError> {
     })
 }
 
+/// Match a filename against a shell-style glob.
+///
+/// Supports `*`, `?`, character classes (`[abc]`, `[a-z]`, `[!abc]`),
+/// backslash escapes, and brace alternatives (`{a,b}`). Matching is
+/// case-insensitive when `ignore_case` is set.
+pub fn glob_match(pattern: &str, name: &str, ignore_case: bool) -> bool {
+    expand_braces(pattern)
+        .iter()
+        .any(|expanded| glob_match_simple(expanded, name, ignore_case))
+}
+
+fn expand_braces(pattern: &str) -> Vec<String> {
+    let Some(open) = pattern.find('{') else {
+        return vec![pattern.to_owned()];
+    };
+    let mut depth = 0usize;
+    let mut close = None;
+    for (offset, ch) in pattern[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(open + offset);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(close) = close else {
+        return vec![pattern.to_owned()];
+    };
+    let mut alternatives = Vec::new();
+    let mut start = open + 1;
+    let mut depth = 0usize;
+    for (offset, ch) in pattern[open + 1..close].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                alternatives.push(pattern[start..open + 1 + offset].to_owned());
+                start = open + 1 + offset + 1;
+            }
+            _ => {}
+        }
+    }
+    alternatives.push(pattern[start..close].to_owned());
+
+    let mut out = Vec::new();
+    for alternative in alternatives {
+        let combined = format!(
+            "{}{}{}",
+            &pattern[..open],
+            alternative,
+            &pattern[close + 1..]
+        );
+        out.extend(expand_braces(&combined));
+    }
+    out
+}
+
+fn glob_match_simple(pattern: &str, name: &str, ignore_case: bool) -> bool {
+    let pattern: Vec<char> = if ignore_case {
+        pattern.to_lowercase().chars().collect()
+    } else {
+        pattern.chars().collect()
+    };
+    let name: Vec<char> = if ignore_case {
+        name.to_lowercase().chars().collect()
+    } else {
+        name.chars().collect()
+    };
+
+    fn rec(pattern: &[char], name: &[char]) -> bool {
+        let Some(head) = pattern.first() else {
+            return name.is_empty();
+        };
+        match head {
+            '*' => {
+                let mut rest = &pattern[1..];
+                while rest.first() == Some(&'*') {
+                    rest = &rest[1..];
+                }
+                if rec(rest, name) {
+                    return true;
+                }
+                (0..name.len()).any(|index| rec(rest, &name[index + 1..]))
+            }
+            '?' => !name.is_empty() && rec(&pattern[1..], &name[1..]),
+            '[' => {
+                if name.is_empty() {
+                    return false;
+                }
+                match match_class(&pattern[1..], name[0]) {
+                    Some((matched, consumed)) => {
+                        matched && rec(&pattern[1 + consumed..], &name[1..])
+                    }
+                    None => name[0] == '[' && rec(&pattern[1..], &name[1..]),
+                }
+            }
+            '\\' if pattern.len() > 1 => {
+                !name.is_empty() && name[0] == pattern[1] && rec(&pattern[2..], &name[1..])
+            }
+            literal => !name.is_empty() && name[0] == *literal && rec(&pattern[1..], &name[1..]),
+        }
+    }
+
+    rec(&pattern, &name)
+}
+
+/// Match one character against a class body starting after `[`.
+/// Returns whether it matched and how many pattern characters the class used.
+fn match_class(body: &[char], candidate: char) -> Option<(bool, usize)> {
+    let mut index = 0;
+    let mut negated = false;
+    if body.first() == Some(&'!') || body.first() == Some(&'^') {
+        negated = true;
+        index += 1;
+    }
+    let mut matched = false;
+    let mut first = true;
+    while index < body.len() {
+        let ch = body[index];
+        if ch == ']' && !first {
+            return Some((matched != negated, index + 1));
+        }
+        first = false;
+        if index + 2 < body.len() && body[index + 1] == '-' && body[index + 2] != ']' {
+            let low = body[index];
+            let high = body[index + 2];
+            if low <= candidate && candidate <= high {
+                matched = true;
+            }
+            index += 3;
+        } else {
+            if ch == candidate {
+                matched = true;
+            }
+            index += 1;
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -903,5 +1075,39 @@ mod tests {
         assert_eq!(node(&scan, "shared.txt").states[0], FileState::Modified);
         assert_eq!(node(&scan, "shared.txt").states[1], FileState::Modified);
         assert_eq!(node(&scan, "shared.txt").states[2], FileState::Modified);
+    }
+
+    #[test]
+    fn glob_matches_shell_patterns() {
+        assert!(glob_match("*.txt", "a.txt", false));
+        assert!(!glob_match("*.txt", "a.py", false));
+        assert!(glob_match("a?c", "abc", false));
+        assert!(glob_match("[ab]x", "ax", false));
+        assert!(glob_match("[!ab]x", "cx", false));
+        assert!(!glob_match("[!ab]x", "ax", false));
+        assert!(glob_match("[a-c]x", "bx", false));
+        assert!(glob_match("{a,b}.py", "b.py", false));
+        assert!(glob_match("*.TXT", "a.txt", true));
+        assert!(glob_match("\\*.txt", "*.txt", false));
+        assert!(!glob_match("\\*.txt", "a.txt", false));
+    }
+
+    #[test]
+    fn excludes_skip_matching_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let left = dir.path().join("left");
+        let right = dir.path().join("right");
+        write(&left.join("keep.txt"), "a");
+        write(&right.join("keep.txt"), "b");
+        write(&left.join("skip.log"), "x");
+        write(&right.join("skip.log"), "y");
+
+        let options = ScanOptions {
+            excludes: vec!["*.log".to_owned()],
+            ..ScanOptions::default()
+        };
+        let scan = scan(&[left, right], &options).unwrap();
+        assert!(node(&scan, "keep.txt").present_count() == 2);
+        assert!(scan.nodes.iter().all(|node| node.name != "skip.log"));
     }
 }

@@ -149,7 +149,12 @@ fn kind_name(kind: ccmp_core::ChangeKind) -> &'static str {
     }
 }
 
-fn compute_diff(left: &str, right: &str, ignore_blank_lines: bool) -> DiffResult {
+fn compute_diff(
+    left: &str,
+    right: &str,
+    ignore_blank_lines: bool,
+    text_filters: &[String],
+) -> DiffResult {
     let started = Instant::now();
     let left_side = ccmp_core::DiffSide::new(left.to_owned());
     let right_side = ccmp_core::DiffSide::new(right.to_owned());
@@ -157,7 +162,10 @@ fn compute_diff(left: &str, right: &str, ignore_blank_lines: bool) -> DiffResult
         &left_side,
         &right_side,
         ccmp_core::Algorithm::Histogram,
-        ccmp_core::DiffOptions { ignore_blank_lines },
+        &ccmp_core::DiffOptions {
+            ignore_blank_lines,
+            text_filters: text_filters.to_vec(),
+        },
     );
     let chunks = diff
         .changes()
@@ -226,6 +234,7 @@ async fn open_pair(
     left: String,
     right: String,
     ignore_blank_lines: Option<bool>,
+    text_filters: Option<Vec<String>>,
 ) -> Result<PairView, String> {
     let state = Arc::clone(&state);
     tauri::async_runtime::spawn_blocking(move || {
@@ -235,6 +244,7 @@ async fn open_pair(
             &left_doc.text,
             &right_doc.text,
             ignore_blank_lines.unwrap_or(false),
+            text_filters.as_deref().unwrap_or(&[]),
         );
         Ok(PairView {
             left: left_doc,
@@ -256,6 +266,7 @@ async fn diff_docs(
     left_id: u64,
     right_id: u64,
     ignore_blank_lines: Option<bool>,
+    text_filters: Option<Vec<String>>,
 ) -> Result<DiffResult, String> {
     let state = Arc::clone(&state);
     tauri::async_runtime::spawn_blocking(move || {
@@ -264,6 +275,7 @@ async fn diff_docs(
             &left,
             &right,
             ignore_blank_lines.unwrap_or(false),
+            text_filters.as_deref().unwrap_or(&[]),
         ))
     })
     .await

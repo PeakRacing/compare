@@ -24,7 +24,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | Find/replace with regex/case/wrap, cross-pane | partial (per-pane CM6 panel; cross-pane pending) |
 | File | Go to line | done |
 | File | Format as patch (any pane pair) | planned |
-| File | Text filters, ignore blank lines | partial (ignore blank lines done; regex text filters pending) |
+| File | Text filters, ignore blank lines | done (regex text filters + blank-line ignore) |
 | File | Syntax highlighting + color schemes + language override | partial (Python/JS/TS/JSON; language override pending) |
 | File | Line numbers, whitespace, wrap, font, indent, zoom | partial |
 | File | Overview map (chunkmap/filemap) | planned |

@@ -10,6 +10,7 @@ repository.workspace = true
 
 [dependencies]
 imara-diff.workspace = true
+regex.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 unicode-segmentation.workspace = true

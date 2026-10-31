@@ -567,3 +567,35 @@ button.primary:hover:not(:disabled) {
   font-size: 11px;
   margin: 0 4px;
 }
+
+.folder-options {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.folder-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: #8296b3;
+  font-size: 11px;
+}
+.folder-filter {
+  width: 150px;
+  background: #0f141c;
+  border: 1px solid #263244;
+  color: #dbe6f5;
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-size: 11px;
+}
+
+.text-filter {
+  width: 140px;
+  background: #0f141c;
+  border: 1px solid #263244;
+  color: #dbe6f5;
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-size: 11px;
+}

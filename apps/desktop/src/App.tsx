@@ -14,6 +14,15 @@ import {
   historyKeymap,
 } from "@codemirror/commands";
 import { FolderView, type FolderSummary } from "./FolderView";
+
+type ScanOptions = {
+  ignore_case: boolean;
+  ignore_symlinks: boolean;
+  shallow: boolean;
+  time_resolution_ms: number;
+  max_entries: number;
+  excludes: string[];
+};
 import {
   editableCompartment,
   paneExtensions,
@@ -226,11 +235,23 @@ export default function App() {
   const [triple, setTriple] = useState<TripleView | null>(null);
   const [folder, setFolder] = useState<FolderSummary | null>(null);
   const [folderBusy, setFolderBusy] = useState(false);
+  const [folderOptions, setFolderOptions] = useState<ScanOptions>({
+    ignore_case: false,
+    ignore_symlinks: false,
+    shallow: false,
+    time_resolution_ms: 100,
+    max_entries: 200_000,
+    excludes: [],
+  });
+  const [filterText, setFilterText] = useState("");
+  const folderOptionsRef = useRef(folderOptions);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [ignoreBlank, setIgnoreBlank] = useState(false);
+  const [textFilterText, setTextFilterText] = useState("");
+  const textFiltersRef = useRef<string[]>([]);
   const [elapsed, setElapsed] = useState<number | null>(null);
   const [resync, setResync] = useState<Resync | null>(null);
   const [activeChange, setActiveChange] = useState(-1);
@@ -332,6 +353,7 @@ export default function App() {
         left,
         right,
         ignoreBlankLines: ignoreBlankRef.current,
+        textFilters: textFiltersRef.current,
       });
       versions.current = new Map([
         [result.left.docId, result.left.version],
@@ -392,20 +414,7 @@ export default function App() {
     setFolderBusy(true);
     setError(null);
     setNotice(null);
-    try {
-      closeDocs();
-      const summary = await invoke<FolderSummary>("folder_open", {
-        paths,
-      });
-      setPair(null);
-      setTriple(null);
-      setFolder(summary);
-      setMode("folder");
-    } catch (err) {
-      setError(String(err));
-    } finally {
-      setFolderBusy(false);
-    }
+    await scanFolders(paths, folderOptionsRef.current);
   }
 
   async function refreshFolders() {
@@ -419,6 +428,42 @@ export default function App() {
     } finally {
       setFolderBusy(false);
     }
+  }
+
+  async function scanFolders(paths: string[], options: ScanOptions) {
+    setFolderBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      closeDocs();
+      const summary = await invoke<FolderSummary>("folder_open", {
+        paths,
+        options,
+      });
+      setPair(null);
+      setTriple(null);
+      setFolder(summary);
+      setMode("folder");
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setFolderBusy(false);
+    }
+  }
+
+  function updateFolderOptions(patch: Partial<ScanOptions>) {
+    const next = { ...folderOptionsRef.current, ...patch };
+    folderOptionsRef.current = next;
+    setFolderOptions(next);
+    if (folder && !folderBusy) void scanFolders(folder.roots, next);
+  }
+
+  function applyFolderFilters() {
+    const excludes = filterText
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+    updateFolderOptions({ excludes });
   }
 
   function openFolderPaths(paths: string[]) {
@@ -469,6 +514,7 @@ export default function App() {
         leftId: currentPair.left.docId,
         rightId: currentPair.right.docId,
         ignoreBlankLines: ignoreBlankRef.current,
+        textFilters: textFiltersRef.current,
       })
         .then((result) => {
           if (seq !== diffSeq.current) return;
@@ -862,6 +908,7 @@ export default function App() {
           try {
             const summary = await invoke<FolderSummary>("folder_open", {
               paths: [files[0], files[1], files[2]],
+              options: folderOptionsRef.current,
             });
             setError(null);
             setFolder(summary);
@@ -875,6 +922,7 @@ export default function App() {
           try {
             const summary = await invoke<FolderSummary>("folder_open", {
               paths: [files[0], files[1]],
+              options: folderOptionsRef.current,
             });
             setError(null);
             setFolder(summary);
@@ -1110,6 +1158,50 @@ export default function App() {
             >
               Refresh
             </button>
+            <span className="folder-options">
+              <label className="folder-option" title="Match file names case-insensitively">
+                <input
+                  type="checkbox"
+                  checked={folderOptions.ignore_case}
+                  onChange={(event) =>
+                    updateFolderOptions({ ignore_case: event.target.checked })
+                  }
+                />
+                case
+              </label>
+              <label className="folder-option" title="Ignore symbolic links">
+                <input
+                  type="checkbox"
+                  checked={folderOptions.ignore_symlinks}
+                  onChange={(event) =>
+                    updateFolderOptions({
+                      ignore_symlinks: event.target.checked,
+                    })
+                  }
+                />
+                links
+              </label>
+              <label className="folder-option" title="Compare only size and mtime">
+                <input
+                  type="checkbox"
+                  checked={folderOptions.shallow}
+                  onChange={(event) =>
+                    updateFolderOptions({ shallow: event.target.checked })
+                  }
+                />
+                shallow
+              </label>
+              <input
+                className="folder-filter"
+                placeholder="filters (*.log, *.tmp)"
+                value={filterText}
+                onChange={(event) => setFilterText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") applyFolderFilters();
+                }}
+                onBlur={applyFolderFilters}
+              />
+            </span>
             <span className="path" title={folder?.roots.join("\n") ?? ""}>
               {folder
                 ? folder.roots
@@ -1298,6 +1390,33 @@ export default function App() {
           />
           blanks
         </label>
+        <input
+          className="text-filter"
+          title="Regular expressions removed before comparing (comma-separated)"
+          placeholder="text filters"
+          value={textFilterText}
+          onChange={(event) => setTextFilterText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              const filters = textFilterText
+                .split(",")
+                .map((item) => item.trim())
+                .filter(Boolean);
+              textFiltersRef.current = filters;
+              setTextFilterText(filters.join(", "));
+              scheduleDiff();
+            }
+          }}
+          onBlur={() => {
+            const filters = textFilterText
+              .split(",")
+              .map((item) => item.trim())
+              .filter(Boolean);
+            textFiltersRef.current = filters;
+            setTextFilterText(filters.join(", "));
+            scheduleDiff();
+          }}
+        />
         <button title="Find in active pane (Ctrl+F)" onClick={findInActive}>
           Find…
         </button>

@@ -205,10 +205,39 @@ pub fn diff_pair_raw(base: &DiffSide, target: &DiffSide, algorithm: Algorithm) -
 }
 
 /// Options controlling how lines take part in a comparison.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DiffOptions {
     /// Lines that are empty or whitespace-only do not count as changes.
     pub ignore_blank_lines: bool,
+    /// Regular expressions whose matches are removed before comparison.
+    pub text_filters: Vec<String>,
+}
+
+/// Remove every match of each text filter, line by line.
+fn filter_text(text: &str, patterns: &[String]) -> String {
+    use regex::Regex;
+
+    let regexes: Vec<Regex> = patterns
+        .iter()
+        .filter_map(|pattern| Regex::new(pattern).ok())
+        .collect();
+    if regexes.is_empty() {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    for segment in text.split_inclusive('\n') {
+        let (line, newline) = match segment.strip_suffix('\n') {
+            Some(line) => (line, "\n"),
+            None => (segment, ""),
+        };
+        let mut filtered = line.to_owned();
+        for regex in &regexes {
+            filtered = regex.replace_all(&filtered, "").into_owned();
+        }
+        out.push_str(&filtered);
+        out.push_str(newline);
+    }
+    out
 }
 
 /// Compute a two-way diff with Meld-style line filters applied.
@@ -216,8 +245,28 @@ pub fn diff_pair_with(
     base: &DiffSide,
     target: &DiffSide,
     algorithm: Algorithm,
-    options: DiffOptions,
+    options: &DiffOptions,
 ) -> Diff {
+    let base_filtered = if options.text_filters.is_empty() {
+        None
+    } else {
+        Some(filter_text(base.text(), &options.text_filters))
+    };
+    let target_filtered = if options.text_filters.is_empty() {
+        None
+    } else {
+        Some(filter_text(target.text(), &options.text_filters))
+    };
+    let filtered_base;
+    let filtered_target;
+    let (base, target) = match (&base_filtered, &target_filtered) {
+        (Some(base), Some(target)) => {
+            filtered_base = DiffSide::new(base);
+            filtered_target = DiffSide::new(target);
+            (&filtered_base, &filtered_target)
+        }
+        _ => (base, target),
+    };
     let diff = imp::compute(base, target, algorithm, true);
     if !options.ignore_blank_lines {
         return diff;
@@ -534,12 +583,13 @@ mod tests {
     fn ignore_blank_lines_collapses_blank_only_changes() {
         let options = DiffOptions {
             ignore_blank_lines: true,
+            ..DiffOptions::default()
         };
         let d = diff_pair_with(
             &side("a\n\nb\n"),
             &side("a\nb\n"),
             Algorithm::Histogram,
-            options,
+            &options,
         );
         assert_eq!(d.changes().count(), 0, "chunks: {:?}", d.chunks);
         assert_eq!(d.added, 0);
@@ -550,12 +600,13 @@ mod tests {
     fn ignore_blank_lines_keeps_real_changes() {
         let options = DiffOptions {
             ignore_blank_lines: true,
+            ..DiffOptions::default()
         };
         let d = diff_pair_with(
             &side("a\n\nb\n"),
             &side("a\nB\n\nb\n"),
             Algorithm::Histogram,
-            options,
+            &options,
         );
         assert_eq!(d.changes().count(), 1, "chunks: {:?}", d.chunks);
     }
@@ -596,5 +647,28 @@ mod tests {
         assert!(d.changes().any(|c| c.kind == ChangeKind::Insert));
         let d = diff_pair(&side("a\n"), &side(""), Algorithm::Histogram);
         assert!(d.changes().any(|c| c.kind == ChangeKind::Delete));
+    }
+
+    #[test]
+    fn text_filters_remove_matches() {
+        let options = DiffOptions {
+            ignore_blank_lines: false,
+            text_filters: vec![r"\d+".to_owned()],
+        };
+        let d = diff_pair_with(
+            &side("port: 8000\nhost: a\n"),
+            &side("port: 9000\nhost: a\n"),
+            Algorithm::Histogram,
+            &options,
+        );
+        assert_eq!(d.changes().count(), 0, "chunks: {:?}", d.chunks);
+
+        let d = diff_pair_with(
+            &side("port: 8000\nhost: a\n"),
+            &side("port: 9000\nhost: b\n"),
+            Algorithm::Histogram,
+            &options,
+        );
+        assert_eq!(d.changes().count(), 1, "chunks: {:?}", d.chunks);
     }
 }
