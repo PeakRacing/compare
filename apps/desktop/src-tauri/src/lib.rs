@@ -67,6 +67,13 @@ pub struct TripleView {
     pub elapsed_ms: u64,
 }
 
+#[derive(Debug, Serialize)]
+pub struct AutoMergeView {
+    pub doc: DocView,
+    pub unresolved: usize,
+    pub applied: usize,
+}
+
 fn kind_name(kind: ccmp_core::ChangeKind) -> &'static str {
     match kind {
         ccmp_core::ChangeKind::Equal => "equal",
@@ -232,6 +239,32 @@ fn doc_text(state: State<'_, Arc<AppState>>, doc_id: u64) -> Result<String, Stri
     state.text(doc_id)
 }
 
+/// Auto-merge LOCAL and REMOTE changes into the middle document.
+#[tauri::command]
+async fn auto_merge(
+    state: State<'_, Arc<AppState>>,
+    local_id: u64,
+    merged_id: u64,
+    remote_id: u64,
+) -> Result<AutoMergeView, String> {
+    let state = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (local, merged, remote) = state.texts_of3(local_id, merged_id, remote_id)?;
+        let out = ccmp_core::merge::auto_merge(&merged, &local, &remote);
+        let doc = state.with_doc(merged_id, |doc| {
+            doc.replace_text(&out.text)?;
+            Ok(doc.view())
+        })?;
+        Ok(AutoMergeView {
+            doc,
+            unresolved: out.unresolved,
+            applied: out.applied,
+        })
+    })
+    .await
+    .map_err(|err| format!("auto-merge task failed: {err}"))?
+}
+
 /// Apply a batch of CodeMirror changes.
 #[tauri::command]
 fn apply_edits(
@@ -315,6 +348,7 @@ pub fn run() {
             diff_docs,
             open_triple,
             diff_triple,
+            auto_merge,
             doc_text,
             apply_edits,
             doc_meta,

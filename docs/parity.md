@@ -6,7 +6,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | Area | Feature | Status |
 | --- | --- | --- |
 | File | 2-pane text comparison with live re-diff | done (180 ms debounce) |
-| File | 3-pane LOCAL / MERGED / REMOTE | partial (view, conflict navigation, use local/remote, save merged; auto-merge/merge-all pending) |
+| File | 3-pane LOCAL / MERGED / REMOTE | partial (view, conflict navigation, use local/remote, auto-merge, save merged; merge-all pending) |
 | File | Chunk model insert/delete/replace/conflict | done (2-way and 3-way) |
 | File | Intra-line highlighting | partial (prefix/suffix only) |
 | File | Save / save-as / save-all / revert | done |
@@ -18,7 +18,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | Tabs, dirty markers, drag & drop | partial (dirty markers; tabs pending) |
 | File | Swap panes, push/pull changes, delete to trash | planned |
 | File | Copy/delete change above/below | partial (copy/delete current change; above/below pending) |
-| File | Next/prev change, diff, conflict | partial (change navigation; diff/conflict pending M2) |
+| File | Next/prev change, diff, conflict | done (change + conflict navigation; prev/next-diff shortcut pending) |
 | File | Merge all left/right/all | planned (M2) |
 | File | Sync points | planned |
 | File | Find/replace with regex/case/wrap, cross-pane | partial (per-pane CM6 panel; cross-pane pending) |
@@ -49,7 +49,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | Shell | Save-confirm, help, about | planned |
 | Shell | i18n en + zh-CN | planned |
 | CLI | Meld-compatible options and `@blank` | planned |
-| CLI | Headless diff/merge (`ccmp diff` exists) | partial |
+| CLI | Headless diff/merge (`ccmp diff`, `ccmp merge --style merge\|diff3\|zdiff3 --favor`) | partial (Meld-compatible options pending) |
 | Packaging | Windows/macOS/Linux installers + portable | planned (M6) |
 
 Explicit non-goals for v1: GVFS remote URIs, writing inside archives, pixel

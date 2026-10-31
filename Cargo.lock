@@ -416,6 +416,7 @@ dependencies = [
  "ccmp-io",
  "clap",
  "serde_json",
+ "tempfile",
  "tracing",
  "tracing-subscriber",
 ]

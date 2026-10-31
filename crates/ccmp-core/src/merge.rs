@@ -204,6 +204,92 @@ pub fn unresolved_count(chunks: &[MergeChunk]) -> usize {
         .count()
 }
 
+/// Result of Meld-style auto-merging into the middle pane.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutoMergeOutput {
+    pub text: String,
+    /// Chunks that could not be resolved and were left as conflict markers.
+    pub unresolved: usize,
+    /// Chunks that were applied or auto-resolved.
+    pub applied: usize,
+}
+
+fn side_lines(side: &crate::DiffSide, range: &Range<u32>) -> Vec<String> {
+    side.lines()
+        .skip(range.start as usize)
+        .take((range.end - range.start) as usize)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Auto-merge LOCAL and REMOTE changes into the MERGED pane.
+///
+/// Non-conflicting changes from either side are applied. A conflict is resolved
+/// automatically when the two sides agree, or when one side is unchanged from
+/// the middle; anything else is left as a `<<<<<<< LOCAL` marker block.
+pub fn auto_merge(merged: &str, local: &str, remote: &str) -> AutoMergeOutput {
+    use crate::{Algorithm, DiffSide, diff_pair};
+
+    let merged_side = DiffSide::new(merged.to_owned());
+    let local_side = DiffSide::new(local.to_owned());
+    let remote_side = DiffSide::new(remote.to_owned());
+    let local_diff = diff_pair(&merged_side, &local_side, Algorithm::Histogram);
+    let remote_diff = diff_pair(&merged_side, &remote_side, Algorithm::Histogram);
+    let chunks = combine(
+        &local_diff,
+        &remote_diff,
+        merged_side.line_count(),
+        local_side.line_count(),
+        remote_side.line_count(),
+    );
+
+    let mut out: Vec<String> = Vec::new();
+    let mut unresolved = 0usize;
+    let mut applied = 0usize;
+    for chunk in chunks {
+        let middle = side_lines(&merged_side, &chunk.merged);
+        let left = side_lines(&local_side, &chunk.local);
+        let right = side_lines(&remote_side, &chunk.remote);
+        match chunk.kind {
+            ChangeKind::Equal => out.extend(middle),
+            ChangeKind::Conflict => {
+                if left == right {
+                    out.extend(left);
+                    applied += 1;
+                } else if left == middle {
+                    out.extend(right);
+                    applied += 1;
+                } else if right == middle {
+                    out.extend(left);
+                    applied += 1;
+                } else {
+                    out.push("<<<<<<< LOCAL".to_owned());
+                    out.extend(left);
+                    out.push("=======".to_owned());
+                    out.extend(right);
+                    out.push(">>>>>>> REMOTE".to_owned());
+                    unresolved += 1;
+                }
+            }
+            _ => {
+                // Exactly one side changed for this chunk.
+                if left != middle {
+                    out.extend(left);
+                } else {
+                    out.extend(right);
+                }
+                applied += 1;
+            }
+        }
+    }
+
+    AutoMergeOutput {
+        text: out.join("\n"),
+        unresolved,
+        applied,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,5 +416,35 @@ mod tests {
             .expect("remote change");
         assert_eq!(remote.merged, 2..3);
         assert_eq!(remote.local, 3..4);
+    }
+
+    #[test]
+    fn auto_merge_applies_both_sides() {
+        let out = auto_merge("a\nb\nc\n", "A\nb\nc\n", "a\nb\nC\n");
+        assert_eq!(out.text, "A\nb\nC\n");
+        assert_eq!(out.unresolved, 0);
+    }
+
+    #[test]
+    fn auto_merge_resolves_identical_conflict() {
+        let out = auto_merge("a\nb\nc\n", "a\nX\nc\n", "a\nX\nc\n");
+        assert_eq!(out.text, "a\nX\nc\n");
+        assert_eq!(out.unresolved, 0);
+    }
+
+    #[test]
+    fn auto_merge_keeps_true_conflict_markers() {
+        let out = auto_merge("a\nb\nc\n", "a\nL\nc\n", "a\nR\nc\n");
+        assert_eq!(out.unresolved, 1);
+        assert!(out.text.contains("<<<<<<< LOCAL"));
+        assert!(out.text.contains(">>>>>>> REMOTE"));
+    }
+
+    #[test]
+    fn auto_merge_takes_side_that_changed() {
+        // LOCAL untouched; REMOTE edits the middle line.
+        let out = auto_merge("a\nb\nc\n", "a\nb\nc\n", "a\nR\nc\n");
+        assert_eq!(out.text, "a\nR\nc\n");
+        assert_eq!(out.unresolved, 0);
     }
 }

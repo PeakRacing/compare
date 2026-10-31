@@ -140,6 +140,15 @@ button.primary:hover:not(:disabled) {
   font-size: 12.5px;
 }
 
+.notice {
+  padding: 6px 14px;
+  background: #10202b;
+  color: #9cc7e8;
+  border-bottom: 1px solid #1d3646;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
 .panes {
   display: grid;
   grid-template-columns: 1fr 1fr;

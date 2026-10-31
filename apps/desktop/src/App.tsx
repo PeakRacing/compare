@@ -226,6 +226,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState<number | null>(null);
   const [resync, setResync] = useState<Resync | null>(null);
   const [activeChange, setActiveChange] = useState(-1);
@@ -242,6 +243,7 @@ export default function App() {
   const diffSeq = useRef(0);
   const resyncToken = useRef(0);
   const saveAllRef = useRef<() => void>(() => {});
+  const autoMergeRef = useRef<() => void>(() => {});
   const changeActions = useRef({ next: () => {}, previous: () => {} });
 
   const pairChanges = pair
@@ -317,6 +319,7 @@ export default function App() {
   async function openPaths(left: string, right: string) {
     setBusy(true);
     setError(null);
+    setNotice(null);
     closeDocs();
     try {
       const started = performance.now();
@@ -342,6 +345,7 @@ export default function App() {
   async function openTriple(local: string, merged: string, remote: string) {
     setBusy(true);
     setError(null);
+    setNotice(null);
     closeDocs();
     try {
       const started = performance.now();
@@ -636,6 +640,45 @@ export default function App() {
     setActiveChange(-1);
   }
 
+  async function autoMerge() {
+    const current = tripleRef.current;
+    if (!current) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await invoke<{
+        doc: DocView;
+        unresolved: number;
+        applied: number;
+      }>("auto_merge", {
+        localId: current.local.docId,
+        mergedId: current.merged.docId,
+        remoteId: current.remote.docId,
+      });
+      versions.current.set(result.doc.docId, result.doc.version);
+      updateDoc(result.doc.docId, result.doc);
+      setResync({
+        docId: result.doc.docId,
+        token: ++resyncToken.current,
+        text: result.doc.text,
+      });
+      setActiveChange(-1);
+      setNotice(
+        result.unresolved
+          ? `Auto-merged ${result.applied} chunk(s); ${result.unresolved} conflict(s) remain`
+          : `Auto-merged ${result.applied} chunk(s)`,
+      );
+      scheduleDiff();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  autoMergeRef.current = () => void autoMerge();
+
   function deleteChange() {
     const selected = changeForAction();
     if (!selected || "merged_start" in selected.chunk) return;
@@ -762,6 +805,9 @@ export default function App() {
       } else if (mod && event.key.toLowerCase() === "i") {
         event.preventDefault();
         goToLine();
+      } else if (mod && event.shiftKey && event.key.toLowerCase() === "m") {
+        event.preventDefault();
+        autoMergeRef.current();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1022,6 +1068,13 @@ export default function App() {
             >
               Use remote ▶
             </button>
+            <button
+              disabled={!triple || busy}
+              title="Apply every non-conflicting local and remote change to the middle pane"
+              onClick={() => void autoMerge()}
+            >
+              Auto-merge
+            </button>
           </>
         ) : (
           <>
@@ -1077,6 +1130,12 @@ export default function App() {
         )}
         <span className="active-side">active: {activeSide}</span>
       </div>
+
+      {notice && (
+        <div className="notice" onClick={() => setNotice(null)}>
+          {notice}
+        </div>
+      )}
 
       {error && (
         <div className="error" onClick={() => setError(null)}>

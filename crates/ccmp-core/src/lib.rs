@@ -9,6 +9,7 @@
 
 pub mod inline;
 pub mod merge;
+pub mod merge3;
 
 use std::ops::Range;
 

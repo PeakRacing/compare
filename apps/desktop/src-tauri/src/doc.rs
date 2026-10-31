@@ -196,6 +196,18 @@ impl Document {
         self.save_to(&path)
     }
 
+    /// Replace the whole document (used by auto-merge). Bumps the version so
+    /// the editor resynchronises from the returned view.
+    pub fn replace_text(&mut self, text: &str) -> Result<(), String> {
+        if self.readonly {
+            return Err("document is read-only".to_owned());
+        }
+        self.rope = ropey::Rope::from_str(text);
+        self.line_count = self.rope.len_lines() as u32;
+        self.version += 1;
+        Ok(())
+    }
+
     pub fn save_to(&mut self, path: &std::path::Path) -> Result<DocMeta, String> {
         let text = self.text();
         let (bytes, had_errors) = ccmp_io::encode_text(&text, self.eol, &self.encoding, self.bom)
