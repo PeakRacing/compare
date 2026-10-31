@@ -78,10 +78,17 @@ export interface TripleDiff {
   elapsed_ms: number;
 }
 
+export type HighlightKind = ChangeKind | "sync";
+
 export interface Highlight {
-  kind: ChangeKind;
+  kind: HighlightKind;
   start: number;
   end: number;
+}
+
+export interface SyncPoint {
+  base: number;
+  target: number;
 }
 
 export interface DiffResult {
@@ -139,7 +146,7 @@ export function viewOptionExtensions(options: ViewOptions): Extension[] {
   return extensions;
 }
 
-function lineClass(kind: ChangeKind): string | null {
+function lineClass(kind: HighlightKind): string | null {
   switch (kind) {
     case "insert":
       return "ccmp-line-ins";
@@ -149,6 +156,8 @@ function lineClass(kind: ChangeKind): string | null {
       return "ccmp-line-mod";
     case "conflict":
       return "ccmp-line-conflict";
+    case "sync":
+      return "ccmp-line-sync";
     default:
       return null;
   }
@@ -159,13 +168,23 @@ function buildDecorations(
   doc: EditorState["doc"],
 ): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
+  const classes = new Map<number, Set<string>>();
   for (const highlight of highlights) {
     const cls = lineClass(highlight.kind);
     if (!cls) continue;
     for (let line = highlight.start; line < highlight.end && line < doc.lines; line += 1) {
       const from = doc.line(line + 1).from;
-      builder.add(from, from, Decoration.line({ class: cls }));
+      const set = classes.get(from);
+      if (set) {
+        set.add(cls);
+      } else {
+        classes.set(from, new Set([cls]));
+      }
     }
+  }
+  const ordered = [...classes.entries()].sort((left, right) => left[0] - right[0]);
+  for (const [from, set] of ordered) {
+    builder.add(from, from, Decoration.line({ class: [...set].join(" ") }));
   }
   return builder.finish();
 }
@@ -229,6 +248,10 @@ const sharedTheme = EditorView.theme(
     ".ccmp-line-conflict": {
       backgroundColor: "rgba(219, 109, 40, 0.22)",
       boxShadow: "inset 2px 0 0 #db6d28",
+    },
+    ".ccmp-line-sync": {
+      backgroundColor: "rgba(56, 189, 248, 0.08)",
+      boxShadow: "inset 2px 0 0 #38bdf8",
     },
     ".cm-panels": {
       backgroundColor: "#0f141b",

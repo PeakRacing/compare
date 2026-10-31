@@ -113,6 +113,27 @@ impl DiffSide {
         side
     }
 
+    /// Extract the text covering lines `start..end` (0-based). The trailing
+    /// newline is dropped for partial ranges so the slice contains exactly
+    /// `end - start` lines.
+    pub fn slice_lines(&self, start: u32, end: u32) -> DiffSide {
+        let start = start as usize;
+        let end = end as usize;
+        if end <= start || start >= self.starts.len() {
+            return DiffSide::new("");
+        }
+        let start_byte = self.starts[start] as usize;
+        let end_byte = if end >= self.starts.len() {
+            self.text.len()
+        } else {
+            (self.starts[end] as usize).saturating_sub(1)
+        };
+        if end_byte <= start_byte {
+            return DiffSide::new("");
+        }
+        DiffSide::new(self.text[start_byte..end_byte].to_owned())
+    }
+
     pub fn text(&self) -> &str {
         &self.text
     }
@@ -281,6 +302,93 @@ pub fn diff_pair_with(
             .collect::<Vec<_>>()
     };
     merge_equal_chunks(apply_line_filter(diff, &keep(base), &keep(target)))
+}
+
+/// A user-defined anchor that forces the two sides to stay aligned at the
+/// given 0-based line numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncPoint {
+    pub base: u32,
+    pub target: u32,
+}
+
+/// Diff two sides in independent segments separated by sync points.
+pub fn diff_pair_sync(
+    base: &DiffSide,
+    target: &DiffSide,
+    sync_points: &[SyncPoint],
+    algorithm: Algorithm,
+    options: &DiffOptions,
+) -> Diff {
+    let base_lines = base.line_count();
+    let target_lines = target.line_count();
+    let mut points: Vec<SyncPoint> = sync_points
+        .iter()
+        .copied()
+        .filter(|point| {
+            point.base > 0
+                && point.target > 0
+                && point.base < base_lines
+                && point.target < target_lines
+        })
+        .collect();
+    points.sort_by_key(|point| (point.base, point.target));
+    points.dedup();
+    let mut ordered: Vec<SyncPoint> = Vec::with_capacity(points.len());
+    for point in points {
+        if ordered
+            .last()
+            .map(|last| point.base > last.base && point.target > last.target)
+            .unwrap_or(true)
+        {
+            ordered.push(point);
+        }
+    }
+
+    let mut chunks: Vec<Chunk> = Vec::new();
+    let (mut base_pos, mut target_pos) = (0u32, 0u32);
+    let final_point = SyncPoint {
+        base: base_lines,
+        target: target_lines,
+    };
+    for point in ordered.into_iter().chain(std::iter::once(final_point)) {
+        if point.base <= base_pos || point.target <= target_pos {
+            continue;
+        }
+        let base_empty = point.base == base_pos;
+        let target_empty = point.target == target_pos;
+        if base_empty && target_empty {
+            continue;
+        }
+        if base_empty {
+            chunks.push(Chunk {
+                kind: ChangeKind::Insert,
+                base: base_pos..base_pos,
+                target: target_pos..point.target,
+            });
+        } else if target_empty {
+            chunks.push(Chunk {
+                kind: ChangeKind::Delete,
+                base: base_pos..point.base,
+                target: target_pos..target_pos,
+            });
+        } else {
+            let base_slice = base.slice_lines(base_pos, point.base);
+            let target_slice = target.slice_lines(target_pos, point.target);
+            let segment = diff_pair_with(&base_slice, &target_slice, algorithm, options);
+            for mut chunk in segment.chunks {
+                chunk.base.start += base_pos;
+                chunk.base.end += base_pos;
+                chunk.target.start += target_pos;
+                chunk.target.end += target_pos;
+                chunks.push(chunk);
+            }
+        }
+        base_pos = point.base;
+        target_pos = point.target;
+    }
+    merge_equal_chunks(Diff::new(chunks))
 }
 
 fn merge_equal_chunks(diff: Diff) -> Diff {
@@ -567,6 +675,48 @@ mod tests {
         // replace; Myers' pruning heuristic is allowed to be non-minimal.
         let d = diff_pair(&side("c\nc"), &side("a\nd\na\nc\nd"), Algorithm::Histogram);
         assert_eq!(d.added + d.removed, 5, "chunks: {:?}", d.chunks);
+    }
+
+    #[test]
+    fn sync_points_force_alignment() {
+        let d = diff_pair_sync(
+            &side("x\n1\n2\n3\n"),
+            &side("1\n2\n3\nx\n"),
+            &[SyncPoint { base: 1, target: 1 }],
+            Algorithm::Histogram,
+            &DiffOptions::default(),
+        );
+        // The sync point pins x against 1 even though the plain diff would
+        // delete x at the top and insert it at the bottom.
+        assert_eq!(d.chunks[0].kind, ChangeKind::Replace);
+        assert_eq!(d.chunks[0].base, 0..1);
+        assert_eq!(d.chunks[0].target, 0..1);
+        let mut base = 0;
+        let mut target = 0;
+        for chunk in &d.chunks {
+            assert_eq!(chunk.base.start, base);
+            assert_eq!(chunk.target.start, target);
+            base = chunk.base.end;
+            target = chunk.target.end;
+        }
+        assert_eq!(base, 5);
+        assert_eq!(target, 5);
+    }
+
+    #[test]
+    fn sync_points_split_insertions() {
+        let d = diff_pair_sync(
+            &side("a\nb\n"),
+            &side("a\nX\nb\n"),
+            &[SyncPoint { base: 1, target: 2 }],
+            Algorithm::Histogram,
+            &DiffOptions::default(),
+        );
+        let changes: Vec<_> = d.changes().collect();
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].kind, ChangeKind::Insert);
+        assert_eq!(changes[0].base, 1..1);
+        assert_eq!(changes[0].target, 1..2);
     }
 
     #[test]

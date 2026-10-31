@@ -21,7 +21,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | Copy/delete change above/below | partial (copy/delete current change; above/below pending) |
 | File | Next/prev change, diff, conflict | done (change + conflict navigation; prev/next-diff shortcut pending) |
 | File | Merge all left/right/all | done (auto-merge, pull all, resolve all) |
-| File | Sync points | planned |
+| File | Sync points | done (add/clear at active line; segment-aligned diff) |
 | File | Find/replace with regex/case/wrap, cross-pane | partial (per-pane CM6 panel; cross-pane pending) |
 | File | Go to line | done |
 | File | Format as patch (any pane pair) | planned |
@@ -56,6 +56,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 Explicit non-goals for v1: GVFS remote URIs, writing inside archives, pixel
 diffing, patch application, GNOME pixel-identical layout, signed/notarised
 builds by default.
+
 
 
 

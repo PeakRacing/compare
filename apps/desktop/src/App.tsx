@@ -41,6 +41,7 @@ import {
   type Highlight,
   type MergeChunk,
   type PairView,
+  type SyncPoint,
   type TripleDiff,
   type TripleView,
   type ViewOptions,
@@ -96,6 +97,20 @@ function pairHighlights(chunks: Chunk[], side: "left" | "right"): Highlight[] {
     }
   }
   return out;
+}
+
+function mapLine(chunks: Chunk[], line: number, from: "base" | "target"): number {
+  let delta = 0;
+  for (const chunk of chunks) {
+    const fromStart = from === "base" ? chunk.base_start : chunk.target_start;
+    const fromEnd = from === "base" ? chunk.base_end : chunk.target_end;
+    const toStart = from === "base" ? chunk.target_start : chunk.base_start;
+    const toEnd = from === "base" ? chunk.target_end : chunk.base_end;
+    if (line < fromStart) break;
+    if (line < fromEnd) return toStart;
+    delta += toEnd - toStart - (fromEnd - fromStart);
+  }
+  return line + delta;
 }
 
 function tripleHighlights(
@@ -298,7 +313,9 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [ignoreBlank, setIgnoreBlank] = useState(false);
   const [textFilterText, setTextFilterText] = useState("");
+  const [syncPoints, setSyncPoints] = useState<SyncPoint[]>([]);
   const textFiltersRef = useRef<string[]>([]);
+  const syncPointsRef = useRef<SyncPoint[]>([]);
   const [elapsed, setElapsed] = useState<number | null>(null);
   const [resync, setResync] = useState<Resync | null>(null);
   const [activeChange, setActiveChange] = useState(-1);
@@ -463,6 +480,7 @@ export default function App() {
     setNotice(null);
     setPaneLabels({});
     setImages(null);
+    updateSyncPoints([]);
     closeDocs();
     try {
       const started = performance.now();
@@ -471,6 +489,7 @@ export default function App() {
         right,
         ignoreBlankLines: ignoreBlankRef.current,
         textFilters: textFiltersRef.current,
+        syncPoints: [],
       });
       adoptPair(result);
       if (readonly) {
@@ -739,6 +758,53 @@ export default function App() {
     }
   }
 
+  function updateSyncPoints(next: SyncPoint[]) {
+    syncPointsRef.current = next;
+    setSyncPoints(next);
+  }
+
+  function addSyncPoint() {
+    const current = pairRef.current;
+    if (!current) return;
+    const cursor = cursors[activeSide];
+    if (!cursor) {
+      setNotice("Place the cursor in a pane first.");
+      return;
+    }
+    const line = Math.max(0, cursor.line - 1);
+    const clampLine = (value: number, doc: DocView) =>
+      Math.max(0, Math.min(value, Math.max(0, doc.lineCount - 1)));
+    let base: number;
+    let target: number;
+    if (activeSide === "left") {
+      base = clampLine(line, current.left);
+      target = clampLine(mapLine(current.chunks, base, "base"), current.right);
+    } else if (activeSide === "right") {
+      target = clampLine(line, current.right);
+      base = clampLine(mapLine(current.chunks, target, "target"), current.left);
+    } else {
+      return;
+    }
+    if (base === 0 || target === 0) {
+      setNotice("Sync points cannot be placed on the first line.");
+      return;
+    }
+    const next = [
+      ...syncPointsRef.current.filter(
+        (point) => point.base !== base || point.target !== target,
+      ),
+      { base, target },
+    ].sort((left, right) => left.base - right.base || left.target - right.target);
+    updateSyncPoints(next);
+    setNotice(`Sync point at ${base + 1} ↔ ${target + 1}.`);
+    scheduleDiff();
+  }
+
+  function clearSyncPoints() {
+    updateSyncPoints([]);
+    scheduleDiff();
+  }
+
   function scheduleDiff() {
     if (diffTimer.current !== null) window.clearTimeout(diffTimer.current);
     diffTimer.current = window.setTimeout(() => {
@@ -773,6 +839,7 @@ export default function App() {
         rightId: currentPair.right.docId,
         ignoreBlankLines: ignoreBlankRef.current,
         textFilters: textFiltersRef.current,
+        syncPoints: syncPointsRef.current,
       })
         .then((result) => {
           if (seq !== diffSeq.current) return;
@@ -1125,13 +1192,19 @@ export default function App() {
   async function swapFiles() {
     const current = pairRef.current;
     if (!current) return;
+    const inverted = syncPointsRef.current.map((point) => ({
+      base: point.target,
+      target: point.base,
+    }));
     try {
       const next = await invoke<PairView>("swap_docs", {
         leftId: current.left.docId,
         rightId: current.right.docId,
         ignoreBlankLines: ignoreBlankRef.current,
         textFilters: textFiltersRef.current,
+        syncPoints: inverted,
       });
+      updateSyncPoints(inverted);
       adoptPair(next);
       setNotice("Swapped panes");
     } catch (err) {
@@ -1386,8 +1459,17 @@ export default function App() {
   const mergedDoc = triple?.merged ?? null;
   const remoteDoc = triple?.remote ?? null;
   const dirty = docsList().some((doc) => doc.dirty);
-  const leftHighlights = pair ? pairHighlights(pair.chunks, "left") : [];
-  const rightHighlights = pair ? pairHighlights(pair.chunks, "right") : [];
+  const syncHighlights = (side: "base" | "target"): Highlight[] =>
+    syncPoints.map((point) => {
+      const line = side === "base" ? point.base : point.target;
+      return { kind: "sync" as const, start: line, end: line + 1 };
+    });
+  const leftHighlights = pair
+    ? [...pairHighlights(pair.chunks, "left"), ...syncHighlights("base")]
+    : [];
+  const rightHighlights = pair
+    ? [...pairHighlights(pair.chunks, "right"), ...syncHighlights("target")]
+    : [];
   const localHighlights = triple
     ? tripleHighlights(triple.chunks, "local")
     : [];
@@ -1855,6 +1937,17 @@ export default function App() {
             scheduleDiff();
           }}
         />
+        <button title="Add a sync point at the active line" onClick={addSyncPoint}>
+          Add sync
+        </button>
+        {syncPoints.length > 0 && (
+          <button
+            title="Remove all sync points"
+            onClick={clearSyncPoints}
+          >
+            Clear sync ({syncPoints.length})
+          </button>
+        )}
         <button title="Find in active pane (Ctrl+F)" onClick={findInActive}>
           Find…
         </button>
@@ -2122,3 +2215,4 @@ export default function App() {
     </div>
   );
 }
+
