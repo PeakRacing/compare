@@ -15,7 +15,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | Read-only toggle, overwrite mode | partial (toggle; overwrite pending) |
 | File | Undo/redo | done (CM6 history; deltas mirrored to Rust) |
 | File | Status bar encoding/EOL/line-col | partial (encoding/EOL/lines/dirty) |
-| File | Tabs, dirty markers, drag & drop | partial (tab bar with pair/triple/folder/VC/image tabs, dirty markers; drag & drop pending) |
+| File | Tabs, dirty markers, drag & drop | done (tab bar with pair/triple/folder/VC/image tabs, dirty markers; dropping files/folders opens a comparison) |
 | File | Swap panes, push/pull changes, delete to trash | done (toolbar + Alt+\ / Alt+Left / Alt+Right / Alt+Delete) |
 | File | Open external / reveal folder, copy full path | partial (open file + reveal + copy path; open containing folder pending) |
 | File | Copy/delete change above/below | done (Change… menu: copy above/below in both directions, delete above/below) |

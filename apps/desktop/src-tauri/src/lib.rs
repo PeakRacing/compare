@@ -1070,6 +1070,19 @@ fn launch_spec() -> LaunchSpec {
     build_launch_spec(std::env::args().skip(1))
 }
 
+/// Whether each dropped path is a directory (missing paths report `false`).
+#[tauri::command]
+fn paths_are_dirs(paths: Vec<String>) -> Vec<bool> {
+    paths
+        .iter()
+        .map(|path| {
+            std::fs::metadata(path)
+                .map(|meta| meta.is_dir())
+                .unwrap_or(false)
+        })
+        .collect()
+}
+
 /// Desktop entry point.
 /// One side of an image comparison.
 #[derive(Serialize)]
@@ -1313,7 +1326,8 @@ pub fn run() {
             vc_compare,
             open_images,
             image_diff,
-            launch_spec
+            launch_spec,
+            paths_are_dirs
         ])
         .run(tauri::generate_context!())
         .expect("error while running CodeComparison");

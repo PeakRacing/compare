@@ -711,6 +711,7 @@ export default function App() {
   const [vcBusy, setVcBusy] = useState(false);
   const [vcMessage, setVcMessage] = useState("");
   const [images, setImages] = useState<ImagePair | null>(null);
+  const [dropActive, setDropActive] = useState(false);
   const [viewOptions, setViewOptions] = useState<ViewOptions>(() => {
     try {
       const stored = window.localStorage.getItem("ccmp.viewOptions");
@@ -2616,6 +2617,63 @@ export default function App() {
     };
   }, []);
 
+  // Files or folders dropped on the window open as a new comparison.
+  async function openDroppedPaths(paths: string[]) {
+    if (paths.length === 0) return;
+    if (paths.length > 3) {
+      setNotice("Drop up to three files or folders to compare");
+      return;
+    }
+    try {
+      const dirs = await invoke<boolean[]>("paths_are_dirs", { paths });
+      if (dirs.every(Boolean)) {
+        if (paths.length === 1) await openVc(paths[0]);
+        else await scanFolders(paths, folderOptionsRef.current);
+        return;
+      }
+      if (dirs.some(Boolean)) {
+        setNotice("Drop either files or folders, not a mix of both");
+        return;
+      }
+      if (paths.length === 2) await openPaths(paths[0], paths[1]);
+      else if (paths.length === 3) {
+        await openTriple(paths[0], paths[1], paths[2]);
+      } else {
+        await openPaths(paths[0], paths[0]);
+      }
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    void getCurrentWindow()
+      .onDragDropEvent((event) => {
+        const payload = event.payload;
+        if (payload.type === "enter" || payload.type === "over") {
+          setDropActive(true);
+        } else if (payload.type === "drop") {
+          setDropActive(false);
+          void openDroppedPaths(payload.paths);
+        } else {
+          setDropActive(false);
+        }
+      })
+      .then((stop) => {
+        if (disposed) stop();
+        else unlisten = stop;
+      })
+      .catch(() => {
+        // Drag and drop is unavailable outside the Tauri shell.
+      });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
   useEffect(() => {
     if (!import.meta.env.DEV) return;
     (
@@ -2628,6 +2686,7 @@ export default function App() {
       folders: scanFolders as (...args: never[]) => unknown,
       vc: openVc as (...args: never[]) => unknown,
       images: openImages as (...args: never[]) => unknown,
+      drop: openDroppedPaths as (...args: never[]) => unknown,
     };
   });
 
@@ -3705,6 +3764,11 @@ export default function App() {
           onSave={() => void savePatch()}
           onClose={closePatch}
         />
+      )}
+      {dropActive && (
+        <div className="drop-overlay" aria-hidden="true">
+          <div className="drop-card">Drop files or folders to compare</div>
+        </div>
       )}
       {prefsOpen && (
         <PreferencesDialog

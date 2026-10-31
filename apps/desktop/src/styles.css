@@ -1202,3 +1202,24 @@ button.primary:hover:not(:disabled) {
   font: inherit;
   font-size: 12.5px;
 }
+
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: rgba(13, 17, 23, 0.55);
+  border: 3px dashed #2f81f7;
+}
+
+.drop-card {
+  padding: 18px 26px;
+  border-radius: 10px;
+  background: #11151c;
+  border: 1px solid #2f81f7;
+  color: #e6edf3;
+  font-size: 14px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
