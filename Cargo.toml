@@ -1,0 +1,71 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/ccmp-core",
+    "crates/ccmp-io",
+    "crates/ccmp-fs",
+    "crates/ccmp-vc",
+    "crates/ccmp-archive",
+    "crates/ccmp-config",
+    "crates/ccmp-headless",
+    "apps/desktop/src-tauri",
+]
+default-members = [
+    "crates/ccmp-core",
+    "crates/ccmp-io",
+    "crates/ccmp-fs",
+    "crates/ccmp-vc",
+    "crates/ccmp-archive",
+    "crates/ccmp-config",
+    "crates/ccmp-headless",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+authors = ["CodeComparison contributors"]
+repository = "https://github.com/codecomparison/codecomparison"
+
+[workspace.dependencies]
+ccmp-core = { path = "crates/ccmp-core" }
+ccmp-io = { path = "crates/ccmp-io" }
+ccmp-fs = { path = "crates/ccmp-fs" }
+ccmp-vc = { path = "crates/ccmp-vc" }
+ccmp-archive = { path = "crates/ccmp-archive" }
+ccmp-config = { path = "crates/ccmp-config" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+imara-diff = "0.2.0"
+ropey = "1.6.1"
+encoding_rs = "0.8.44"
+chardetng = "1.0.0"
+unicode-segmentation = "1.12"
+memchr = "2.7"
+rayon = "1.11"
+ignore = "0.4"
+walkdir = "2.5"
+notify = "8.2.1"
+trash = "5"
+zip = { version = "9.2.0", default-features = false, features = ["deflate", "bzip2", "zstd", "time"] }
+tar = "0.4.46"
+flate2 = "1.1"
+bzip2 = "0.6"
+xz2 = "0.1"
+zstd = "0.13"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico"] }
+clap = { version = "4.5", features = ["derive"] }
+dirs = "6"
+tempfile = "3"
+proptest = "1.7"
+criterion = "0.7"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = "symbols"

@@ -1,0 +1,57 @@
+# Meld feature parity
+
+Reference: Meld 3.99.0 (`F:\code\gitlab\meld`), GPL-2.0-or-later, read-only
+behavioural reference. Status values: `done`, `partial`, `planned`.
+
+| Area | Feature | Status |
+| --- | --- | --- |
+| File | 2-pane text comparison with live re-diff | partial |
+| File | 3-pane LOCAL / MERGED / REMOTE | planned (M2) |
+| File | Chunk model insert/delete/replace/conflict | partial (2-way) |
+| File | Intra-line highlighting | partial (prefix/suffix only) |
+| File | Save / save-as / save-all / revert | planned (M1) |
+| File | Encoding + EOL detection and preservation | done (io layer) |
+| File | Atomic save with permission preservation | done (io layer) |
+| File | Read-only toggle, overwrite mode | planned |
+| File | Undo/redo | planned (CM6 history) |
+| File | Status bar encoding/EOL/line-col | partial |
+| File | Tabs, dirty markers, drag & drop | planned |
+| File | Swap panes, push/pull changes, delete to trash | planned |
+| File | Copy/delete change above/below | planned |
+| File | Next/prev change, diff, conflict | planned |
+| File | Merge all left/right/all | planned |
+| File | Sync points | planned |
+| File | Find/replace with regex/case/wrap, cross-pane | planned |
+| File | Go to line | planned |
+| File | Format as patch (any pane pair) | planned |
+| File | Text filters, ignore blank lines | planned |
+| File | Syntax highlighting + color schemes + language override | partial (JS/TS) |
+| File | Line numbers, whitespace, wrap, font, indent, zoom | partial |
+| File | Overview map (chunkmap/filemap) | planned |
+| File | Scroll lock + Meld-style vertical sync | partial (ratio sync) |
+| Folder | 2/3 recursive tree comparison | planned (M3) |
+| Folder | Same/Modified/New/Missing/Error + SameFiltered states | planned |
+| Folder | Columns: name/size/mtime/ISO/permissions | planned |
+| Folder | Filename glob + state filters | planned |
+| Folder | Ignore case, normalize encoding, shallow compare | planned |
+| Folder | Ignore symlinks | planned |
+| Folder | Copy left/right, delete, mark + compare-marked | planned |
+| Folder | Flatten folders, auto-compare, summary bars | planned |
+| Folder | Archives (zip/tar built-in; 7z/rar/... helpers) | planned |
+| VC | Git/Hg/SVN/Bzr/Darcs/CVS states + filters | planned (M4) |
+| VC | Compare, add/unstage/remove/revert/resolve/delete-locally | planned |
+| VC | Commit/update/push dialogs, console output | planned |
+| VC | Conflict 3-pane merge with merge output | planned |
+| VC | Left-is-local and merge-file-order preferences | planned |
+| Image | Side-by-side image view, zoom/fit/pan | planned (M4) |
+| Shell | New-comparison dialog, recent, preferences | planned (M5) |
+| Shell | Window state, theme, single instance | planned |
+| Shell | Save-confirm, help, about | planned |
+| Shell | i18n en + zh-CN | planned |
+| CLI | Meld-compatible options and `@blank` | planned |
+| CLI | Headless diff/merge (`ccmp diff` exists) | partial |
+| Packaging | Windows/macOS/Linux installers + portable | planned (M6) |
+
+Explicit non-goals for v1: GVFS remote URIs, writing inside archives, pixel
+diffing, patch application, GNOME pixel-identical layout, signed/notarised
+builds by default.

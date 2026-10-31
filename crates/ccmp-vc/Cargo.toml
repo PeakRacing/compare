@@ -1,0 +1,15 @@
+[package]
+name = "ccmp-vc"
+description = "Version-control adapters for CodeComparison"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+ccmp-io.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
