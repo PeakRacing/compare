@@ -5,17 +5,17 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 
 | Area | Feature | Status |
 | --- | --- | --- |
-| File | 2-pane text comparison with live re-diff | partial |
+| File | 2-pane text comparison with live re-diff | done (180 ms debounce) |
 | File | 3-pane LOCAL / MERGED / REMOTE | planned (M2) |
-| File | Chunk model insert/delete/replace/conflict | partial (2-way) |
+| File | Chunk model insert/delete/replace/conflict | done (2-way) |
 | File | Intra-line highlighting | partial (prefix/suffix only) |
-| File | Save / save-as / save-all / revert | planned (M1) |
+| File | Save / save-as / save-all / revert | done |
 | File | Encoding + EOL detection and preservation | done (io layer) |
 | File | Atomic save with permission preservation | done (io layer) |
-| File | Read-only toggle, overwrite mode | planned |
-| File | Undo/redo | planned (CM6 history) |
-| File | Status bar encoding/EOL/line-col | partial |
-| File | Tabs, dirty markers, drag & drop | planned |
+| File | Read-only toggle, overwrite mode | partial (toggle; overwrite pending) |
+| File | Undo/redo | done (CM6 history; deltas mirrored to Rust) |
+| File | Status bar encoding/EOL/line-col | partial (encoding/EOL/lines/dirty) |
+| File | Tabs, dirty markers, drag & drop | partial (dirty markers; tabs pending) |
 | File | Swap panes, push/pull changes, delete to trash | planned |
 | File | Copy/delete change above/below | planned |
 | File | Next/prev change, diff, conflict | planned |

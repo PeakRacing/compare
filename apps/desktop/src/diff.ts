@@ -1,4 +1,5 @@
 import {
+  Compartment,
   EditorState,
   RangeSetBuilder,
   StateEffect,
@@ -23,14 +24,23 @@ export interface Chunk {
   target_end: number;
 }
 
-export interface DocView {
+export interface DocMeta {
+  docId: number;
   path: string;
-  text: string;
+  name: string;
   encoding: string;
   eol: string;
-  line_count: number;
-  mixed_eol: boolean;
+  bom: string;
+  readonly: boolean;
+  dirty: boolean;
+  version: number;
+  lineCount: number;
+  mixedEol: boolean;
   lossy: boolean;
+}
+
+export interface DocView extends DocMeta {
+  text: string;
 }
 
 export interface PairView {
@@ -42,7 +52,29 @@ export interface PairView {
   elapsed_ms: number;
 }
 
+export interface DiffResult {
+  chunks: Chunk[];
+  added: number;
+  removed: number;
+  elapsed_ms: number;
+}
+
+export interface Edit {
+  from: number;
+  to: number;
+  insert: string;
+}
+
+export interface EditResult {
+  version: number;
+  dirty: boolean;
+  lineCount: number;
+  applied: boolean;
+}
+
 export const setDiffChunks = StateEffect.define<Chunk[]>();
+
+export const editableCompartment = new Compartment();
 
 type Side = "left" | "right";
 
@@ -160,11 +192,14 @@ function languageFor(path: string): Extension[] {
   return [];
 }
 
-export function paneExtensions(path: string, side: Side): Extension[] {
+export function paneExtensions(
+  path: string,
+  side: Side,
+  readonly: boolean,
+): Extension[] {
   return [
     lineNumbers(),
-    EditorState.readOnly.of(true),
-    EditorView.editable.of(false),
+    editableCompartment.of(EditorView.editable.of(!readonly)),
     EditorView.lineWrapping,
     sharedTheme,
     languageFor(path),
