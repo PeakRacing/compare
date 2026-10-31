@@ -41,6 +41,54 @@ type LaunchSpec = {
   blank: boolean;
   comparisonFile: string | null;
 };
+
+const defaultFolderOptions: ScanOptions = {
+  ignore_case: false,
+  ignore_symlinks: false,
+  shallow: false,
+  time_resolution_ms: 100,
+  max_entries: 200_000,
+  excludes: [],
+};
+
+function loadCompareOptions(): { ignoreBlank: boolean; textFilters: string } {
+  try {
+    const stored = window.localStorage.getItem("ccmp.compareOptions");
+    if (stored) {
+      const parsed = JSON.parse(stored) as {
+        ignoreBlank?: boolean;
+        textFilters?: string;
+      };
+      return {
+        ignoreBlank: parsed.ignoreBlank === true,
+        textFilters: typeof parsed.textFilters === "string" ? parsed.textFilters : "",
+      };
+    }
+  } catch {
+    // Ignore malformed stored preferences.
+  }
+  return { ignoreBlank: false, textFilters: "" };
+}
+
+function loadFolderOptions(): ScanOptions {
+  try {
+    const stored = window.localStorage.getItem("ccmp.folderOptions");
+    if (stored) {
+      return { ...defaultFolderOptions, ...(JSON.parse(stored) as Partial<ScanOptions>) };
+    }
+  } catch {
+    // Ignore malformed stored preferences.
+  }
+  return defaultFolderOptions;
+}
+
+function parseFilterList(text: string): string[] {
+  return text
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
 import {
   defaultViewOptions,
   editableCompartment,
@@ -561,6 +609,218 @@ function DiffPane({
   return <div className="pane-editor" ref={hostRef} />;
 }
 
+interface PreferencesProps {
+  view: ViewOptions;
+  onView(patch: Partial<ViewOptions>): void;
+  ignoreBlank: boolean;
+  onIgnoreBlank(value: boolean): void;
+  textFilters: string;
+  onTextFilters(value: string): void;
+  folders: ScanOptions;
+  onFolders(patch: Partial<ScanOptions>): void;
+  onReset(): void;
+  onClose(): void;
+}
+
+function PreferencesDialog({
+  view,
+  onView,
+  ignoreBlank,
+  onIgnoreBlank,
+  textFilters,
+  onTextFilters,
+  folders,
+  onFolders,
+  onReset,
+  onClose,
+}: PreferencesProps) {
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [onClose]);
+
+  const [filtersDraft, setFiltersDraft] = useState(textFilters);
+  const [excludesDraft, setExcludesDraft] = useState(folders.excludes.join(", "));
+
+  useEffect(() => {
+    setFiltersDraft(textFilters);
+  }, [textFilters]);
+
+  useEffect(() => {
+    setExcludesDraft(folders.excludes.join(", "));
+  }, [folders.excludes]);
+
+  function commitFilters() {
+    onTextFilters(parseFilterList(filtersDraft).join(", "));
+  }
+
+  function commitExcludes() {
+    onFolders({ excludes: parseFilterList(excludesDraft) });
+  }
+
+  return (
+    <div
+      className="modal-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="prefs-dialog" role="dialog" aria-label="Preferences">
+        <header className="patch-head">
+          <strong>Preferences</strong>
+          <button onClick={onClose}>Close</button>
+        </header>
+        <div className="prefs-body">
+          <section>
+            <h4>Editor</h4>
+            <label className="prefs-row">
+              <input
+                type="checkbox"
+                checked={view.wrap}
+                onChange={(event) => onView({ wrap: event.target.checked })}
+              />
+              Wrap long lines
+            </label>
+            <label className="prefs-row">
+              <input
+                type="checkbox"
+                checked={view.lineNumbers}
+                onChange={(event) =>
+                  onView({ lineNumbers: event.target.checked })
+                }
+              />
+              Show line numbers
+            </label>
+            <label className="prefs-row">
+              <input
+                type="checkbox"
+                checked={view.activeLine}
+                onChange={(event) => onView({ activeLine: event.target.checked })}
+              />
+              Highlight the current line
+            </label>
+            <label className="prefs-row">
+              <input
+                type="checkbox"
+                checked={view.whitespace}
+                onChange={(event) => onView({ whitespace: event.target.checked })}
+              />
+              Show whitespace
+            </label>
+            <label className="prefs-row">
+              <span>Font size</span>
+              <input
+                type="range"
+                min={10}
+                max={28}
+                value={view.fontSize}
+                onChange={(event) =>
+                  onView({ fontSize: Number(event.target.value) })
+                }
+              />
+              <span className="prefs-value">{view.fontSize}px</span>
+            </label>
+            <label className="prefs-row">
+              <span>Tab width</span>
+              <select
+                value={view.tabSize}
+                onChange={(event) =>
+                  onView({ tabSize: Number(event.target.value) })
+                }
+              >
+                {[2, 4, 8].map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </section>
+          <section>
+            <h4>Comparison</h4>
+            <label className="prefs-row">
+              <input
+                type="checkbox"
+                checked={ignoreBlank}
+                onChange={(event) => onIgnoreBlank(event.target.checked)}
+              />
+              Ignore blank lines
+            </label>
+            <label className="prefs-row prefs-stack">
+              <span>Text filters (regular expressions, comma separated)</span>
+              <input
+                type="text"
+                value={filtersDraft}
+                placeholder="e.g. \d+, ^\s*#"
+                onChange={(event) => setFiltersDraft(event.target.value)}
+                onBlur={commitFilters}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") commitFilters();
+                }}
+              />
+            </label>
+          </section>
+          <section>
+            <h4>Folders</h4>
+            <label className="prefs-row">
+              <input
+                type="checkbox"
+                checked={folders.ignore_case}
+                onChange={(event) =>
+                  onFolders({ ignore_case: event.target.checked })
+                }
+              />
+              Ignore file name case
+            </label>
+            <label className="prefs-row">
+              <input
+                type="checkbox"
+                checked={folders.ignore_symlinks}
+                onChange={(event) =>
+                  onFolders({ ignore_symlinks: event.target.checked })
+                }
+              />
+              Ignore symbolic links
+            </label>
+            <label className="prefs-row">
+              <input
+                type="checkbox"
+                checked={folders.shallow}
+                onChange={(event) => onFolders({ shallow: event.target.checked })}
+              />
+              Compare top-level entries only
+            </label>
+            <label className="prefs-row prefs-stack">
+              <span>Excluded paths (shell globs, comma separated)</span>
+              <input
+                type="text"
+                value={excludesDraft}
+                placeholder="e.g. *.log, build, .git"
+                onChange={(event) => setExcludesDraft(event.target.value)}
+                onBlur={commitExcludes}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") commitExcludes();
+                }}
+              />
+            </label>
+            <p className="prefs-hint">
+              Folder settings apply on the next refresh or scan.
+            </p>
+          </section>
+        </div>
+        <footer className="prefs-foot">
+          <button onClick={onReset}>Reset to defaults</button>
+          <span className="prefs-spacer" />
+          <button onClick={onClose}>Done</button>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [mode, setMode] = useState<Mode>("pair");
   const [leftPath, setLeftPath] = useState<string | null>(null);
@@ -591,22 +851,22 @@ export default function App() {
   const [paneLabels, setPaneLabels] = useState<
     Partial<Record<PaneSide, string>>
   >({});
-  const [folderOptions, setFolderOptions] = useState<ScanOptions>({
-    ignore_case: false,
-    ignore_symlinks: false,
-    shallow: false,
-    time_resolution_ms: 100,
-    max_entries: 200_000,
-    excludes: [],
-  });
+  const [folderOptions, setFolderOptions] = useState<ScanOptions>(() =>
+    loadFolderOptions(),
+  );
   const [filterText, setFilterText] = useState("");
   const folderOptionsRef = useRef(folderOptions);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [ignoreBlank, setIgnoreBlank] = useState(false);
-  const [textFilterText, setTextFilterText] = useState("");
+  const [ignoreBlank, setIgnoreBlank] = useState(
+    () => loadCompareOptions().ignoreBlank,
+  );
+  const [textFilterText, setTextFilterText] = useState(
+    () => loadCompareOptions().textFilters,
+  );
+  const [prefsOpen, setPrefsOpen] = useState(false);
   const [syncPoints, setSyncPoints] = useState<SyncPoint[]>([]);
   const [patch, setPatch] = useState<string | null>(null);
   const [patchReverse, setPatchReverse] = useState(false);
@@ -648,6 +908,59 @@ export default function App() {
       // Persistence is best-effort.
     }
   }, [viewOptions]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        "ccmp.compareOptions",
+        JSON.stringify({ ignoreBlank, textFilters: textFilterText }),
+      );
+    } catch {
+      // Persistence is best-effort.
+    }
+  }, [ignoreBlank, textFilterText]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        "ccmp.folderOptions",
+        JSON.stringify(folderOptions),
+      );
+    } catch {
+      // Persistence is best-effort.
+    }
+  }, [folderOptions]);
+
+  useEffect(() => {
+    ignoreBlankRef.current = ignoreBlank;
+  }, [ignoreBlank]);
+
+  useEffect(() => {
+    textFiltersRef.current = parseFilterList(textFilterText);
+  }, [textFilterText]);
+
+  function applyIgnoreBlank(value: boolean) {
+    setIgnoreBlank(value);
+    ignoreBlankRef.current = value;
+    scheduleDiff();
+  }
+
+  function applyTextFilterText(value: string) {
+    setTextFilterText(value);
+    textFiltersRef.current = parseFilterList(value);
+    scheduleDiff();
+  }
+
+  function resetPreferences() {
+    setViewOptions(defaultViewOptions);
+    setIgnoreBlank(false);
+    ignoreBlankRef.current = false;
+    setTextFilterText("");
+    textFiltersRef.current = [];
+    setFolderOptions(defaultFolderOptions);
+    folderOptionsRef.current = defaultFolderOptions;
+    scheduleDiff();
+  }
 
   useEffect(() => {
     if (!pair) {
@@ -2441,12 +2754,7 @@ export default function App() {
           <input
             type="checkbox"
             checked={ignoreBlank}
-            onChange={(event) => {
-              const value = event.target.checked;
-              setIgnoreBlank(value);
-              ignoreBlankRef.current = value;
-              scheduleDiff();
-            }}
+            onChange={(event) => applyIgnoreBlank(event.target.checked)}
           />
           blanks
         </label>
@@ -2458,25 +2766,21 @@ export default function App() {
           onChange={(event) => setTextFilterText(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
-              const filters = textFilterText
-                .split(",")
-                .map((item) => item.trim())
-                .filter(Boolean);
-              textFiltersRef.current = filters;
-              setTextFilterText(filters.join(", "));
-              scheduleDiff();
+              const filters = parseFilterList(textFilterText);
+              applyTextFilterText(filters.join(", "));
             }
           }}
           onBlur={() => {
-            const filters = textFilterText
-              .split(",")
-              .map((item) => item.trim())
-              .filter(Boolean);
-            textFiltersRef.current = filters;
-            setTextFilterText(filters.join(", "));
-            scheduleDiff();
+            const filters = parseFilterList(textFilterText);
+            applyTextFilterText(filters.join(", "));
           }}
         />
+        <button
+          title="Open the preferences dialog"
+          onClick={() => setPrefsOpen(true)}
+        >
+          Prefs…
+        </button>
         {mode === "pair" && (
           <>
             <button
@@ -2771,6 +3075,20 @@ export default function App() {
           onCopy={() => void copyPatch()}
           onSave={() => void savePatch()}
           onClose={closePatch}
+        />
+      )}
+      {prefsOpen && (
+        <PreferencesDialog
+          view={viewOptions}
+          onView={updateViewOptions}
+          ignoreBlank={ignoreBlank}
+          onIgnoreBlank={applyIgnoreBlank}
+          textFilters={textFilterText}
+          onTextFilters={applyTextFilterText}
+          folders={folderOptions}
+          onFolders={updateFolderOptions}
+          onReset={resetPreferences}
+          onClose={() => setPrefsOpen(false)}
         />
       )}
     </div>

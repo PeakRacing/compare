@@ -135,6 +135,7 @@ export interface ViewOptions {
   activeLine: boolean;
   whitespace: boolean;
   fontSize: number;
+  tabSize: number;
 }
 
 export const defaultViewOptions: ViewOptions = {
@@ -143,6 +144,7 @@ export const defaultViewOptions: ViewOptions = {
   activeLine: false,
   whitespace: false,
   fontSize: 13,
+  tabSize: 4,
 };
 
 export const viewOptionsCompartment = new Compartment();
@@ -152,6 +154,7 @@ export function viewOptionExtensions(options: ViewOptions): Extension[] {
     EditorView.theme({
       ".cm-scroller": { fontSize: `${options.fontSize}px` },
     }),
+    EditorState.tabSize.of(options.tabSize),
   ];
   if (options.wrap) extensions.push(EditorView.lineWrapping);
   if (options.lineNumbers) extensions.push(lineNumbers());
