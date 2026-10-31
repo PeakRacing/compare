@@ -204,6 +204,51 @@ pub fn diff_pair_raw(base: &DiffSide, target: &DiffSide, algorithm: Algorithm) -
     imp::compute(base, target, algorithm, false)
 }
 
+/// Options controlling how lines take part in a comparison.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DiffOptions {
+    /// Lines that are empty or whitespace-only do not count as changes.
+    pub ignore_blank_lines: bool,
+}
+
+/// Compute a two-way diff with Meld-style line filters applied.
+pub fn diff_pair_with(
+    base: &DiffSide,
+    target: &DiffSide,
+    algorithm: Algorithm,
+    options: DiffOptions,
+) -> Diff {
+    let diff = imp::compute(base, target, algorithm, true);
+    if !options.ignore_blank_lines {
+        return diff;
+    }
+    let keep = |side: &DiffSide| {
+        (0..side.line_count())
+            .map(|index| {
+                side.line(index)
+                    .map(|line| !line.trim().is_empty())
+                    .unwrap_or(false)
+            })
+            .collect::<Vec<_>>()
+    };
+    merge_equal_chunks(apply_line_filter(diff, &keep(base), &keep(target)))
+}
+
+fn merge_equal_chunks(diff: Diff) -> Diff {
+    let mut chunks: Vec<Chunk> = Vec::with_capacity(diff.chunks.len());
+    for chunk in diff.chunks {
+        if let Some(last) = chunks.last_mut() {
+            if last.kind == ChangeKind::Equal && chunk.kind == ChangeKind::Equal {
+                last.base.end = chunk.base.end;
+                last.target.end = chunk.target.end;
+                continue;
+            }
+        }
+        chunks.push(chunk);
+    }
+    Diff::new(chunks)
+}
+
 /// A full two-way diff result.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Diff {
@@ -483,6 +528,36 @@ mod tests {
         assert_eq!(changes[0].kind, ChangeKind::Replace);
         assert_eq!(changes[0].base, 1..2);
         assert_eq!(changes[0].target, 1..2);
+    }
+
+    #[test]
+    fn ignore_blank_lines_collapses_blank_only_changes() {
+        let options = DiffOptions {
+            ignore_blank_lines: true,
+        };
+        let d = diff_pair_with(
+            &side("a\n\nb\n"),
+            &side("a\nb\n"),
+            Algorithm::Histogram,
+            options,
+        );
+        assert_eq!(d.changes().count(), 0, "chunks: {:?}", d.chunks);
+        assert_eq!(d.added, 0);
+        assert_eq!(d.removed, 0);
+    }
+
+    #[test]
+    fn ignore_blank_lines_keeps_real_changes() {
+        let options = DiffOptions {
+            ignore_blank_lines: true,
+        };
+        let d = diff_pair_with(
+            &side("a\n\nb\n"),
+            &side("a\nB\n\nb\n"),
+            Algorithm::Histogram,
+            options,
+        );
+        assert_eq!(d.changes().count(), 1, "chunks: {:?}", d.chunks);
     }
 
     #[test]

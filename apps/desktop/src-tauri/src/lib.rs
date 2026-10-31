@@ -149,11 +149,16 @@ fn kind_name(kind: ccmp_core::ChangeKind) -> &'static str {
     }
 }
 
-fn compute_diff(left: &str, right: &str) -> DiffResult {
+fn compute_diff(left: &str, right: &str, ignore_blank_lines: bool) -> DiffResult {
     let started = Instant::now();
     let left_side = ccmp_core::DiffSide::new(left.to_owned());
     let right_side = ccmp_core::DiffSide::new(right.to_owned());
-    let diff = ccmp_core::diff_pair(&left_side, &right_side, ccmp_core::Algorithm::Histogram);
+    let diff = ccmp_core::diff_pair_with(
+        &left_side,
+        &right_side,
+        ccmp_core::Algorithm::Histogram,
+        ccmp_core::DiffOptions { ignore_blank_lines },
+    );
     let chunks = diff
         .changes()
         .map(|chunk| ChunkView {
@@ -220,12 +225,17 @@ async fn open_pair(
     state: State<'_, Arc<AppState>>,
     left: String,
     right: String,
+    ignore_blank_lines: Option<bool>,
 ) -> Result<PairView, String> {
     let state = Arc::clone(&state);
     tauri::async_runtime::spawn_blocking(move || {
         let left_doc = register_file(&state, &left)?;
         let right_doc = register_file(&state, &right)?;
-        let diff = compute_diff(&left_doc.text, &right_doc.text);
+        let diff = compute_diff(
+            &left_doc.text,
+            &right_doc.text,
+            ignore_blank_lines.unwrap_or(false),
+        );
         Ok(PairView {
             left: left_doc,
             right: right_doc,
@@ -245,11 +255,16 @@ async fn diff_docs(
     state: State<'_, Arc<AppState>>,
     left_id: u64,
     right_id: u64,
+    ignore_blank_lines: Option<bool>,
 ) -> Result<DiffResult, String> {
     let state = Arc::clone(&state);
     tauri::async_runtime::spawn_blocking(move || {
         let (left, right) = state.texts_of(left_id, right_id)?;
-        Ok(compute_diff(&left, &right))
+        Ok(compute_diff(
+            &left,
+            &right,
+            ignore_blank_lines.unwrap_or(false),
+        ))
     })
     .await
     .map_err(|err| format!("diff task failed: {err}"))?

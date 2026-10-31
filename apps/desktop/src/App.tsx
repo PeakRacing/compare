@@ -230,6 +230,7 @@ export default function App() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [ignoreBlank, setIgnoreBlank] = useState(false);
   const [elapsed, setElapsed] = useState<number | null>(null);
   const [resync, setResync] = useState<Resync | null>(null);
   const [activeChange, setActiveChange] = useState(-1);
@@ -238,6 +239,7 @@ export default function App() {
   const [gotoValue, setGotoValue] = useState<string | null>(null);
   const views = useRef<Partial<Record<PaneSide, EditorView | null>>>({});
   const syncing = useRef(false);
+  const ignoreBlankRef = useRef(false);
   const pairRef = useRef<PairView | null>(null);
   const tripleRef = useRef<TripleView | null>(null);
   const versions = useRef(new Map<number, number>());
@@ -326,7 +328,11 @@ export default function App() {
     closeDocs();
     try {
       const started = performance.now();
-      const result = await invoke<PairView>("open_pair", { left, right });
+      const result = await invoke<PairView>("open_pair", {
+        left,
+        right,
+        ignoreBlankLines: ignoreBlankRef.current,
+      });
       versions.current = new Map([
         [result.left.docId, result.left.version],
         [result.right.docId, result.right.version],
@@ -462,6 +468,7 @@ export default function App() {
       void invoke<DiffResult>("diff_docs", {
         leftId: currentPair.left.docId,
         rightId: currentPair.right.docId,
+        ignoreBlankLines: ignoreBlankRef.current,
       })
         .then((result) => {
           if (seq !== diffSeq.current) return;
@@ -1278,6 +1285,19 @@ export default function App() {
           </>
         )}
         <span className="diffbar-gap" />
+        <label className="diff-toggle" title="Ignore blank-line-only changes">
+          <input
+            type="checkbox"
+            checked={ignoreBlank}
+            onChange={(event) => {
+              const value = event.target.checked;
+              setIgnoreBlank(value);
+              ignoreBlankRef.current = value;
+              scheduleDiff();
+            }}
+          />
+          blanks
+        </label>
         <button title="Find in active pane (Ctrl+F)" onClick={findInActive}>
           Find…
         </button>

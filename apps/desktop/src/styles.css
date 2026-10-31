@@ -558,3 +558,12 @@ button.primary:hover:not(:disabled) {
   border-color: #3d5677;
   background: #223047;
 }
+
+.diff-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #8296b3;
+  font-size: 11px;
+  margin: 0 4px;
+}
