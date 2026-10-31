@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { confirm as confirmDialog, open, save } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { EditorState, type Text } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -709,6 +709,7 @@ export default function App() {
   const currentTabId = useRef(1);
   const nextTabId = useRef(2);
   const launchHandled = useRef(false);
+  const forceClose = useRef(false);
   const [syncPoints, setSyncPoints] = useState<SyncPoint[]>([]);
   const [patch, setPatch] = useState<string | null>(null);
   const [patchReverse, setPatchReverse] = useState(false);
@@ -838,6 +839,43 @@ export default function App() {
     tripleRef.current = triple;
   }, [triple]);
 
+  useEffect(() => {
+    let dispose: (() => void) | undefined;
+    let mounted = true;
+    void (async () => {
+      try {
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        const win = getCurrentWindow();
+        const unlisten = await win.onCloseRequested((event) => {
+          if (forceClose.current) return;
+          const dirty = docsList().filter((doc) => doc.dirty && !doc.readonly);
+          if (dirty.length === 0) return;
+          event.preventDefault();
+          void (async () => {
+
+            const names = dirty.map((doc) => doc.name).join(", ");
+            const discard = await confirmDialog(
+              `Discard unsaved changes in ${names}?`,
+              { title: "Unsaved changes", kind: "warning" },
+            );
+            if (discard) {
+              forceClose.current = true;
+              await win.close();
+            }
+          })();
+        });
+        if (mounted) dispose = unlisten;
+        else unlisten();
+      } catch {
+        // Window APIs are unavailable in a plain browser preview.
+      }
+    })();
+    return () => {
+      mounted = false;
+      dispose?.();
+    };
+  }, []);
+
   function docsList(): DocView[] {
     const t = tripleRef.current;
     if (t) return [t.local, t.merged, t.remote];
@@ -893,19 +931,26 @@ export default function App() {
     };
   }
 
-  function snapshotDocIds(snapshot: TabSnapshot): number[] {
-    const ids: number[] = [];
-    if (snapshot.pair) {
-      ids.push(snapshot.pair.left.docId, snapshot.pair.right.docId);
-    }
+  function snapshotDocs(snapshot: TabSnapshot): DocView[] {
+    const docs: DocView[] = [];
+    if (snapshot.pair) docs.push(snapshot.pair.left, snapshot.pair.right);
     if (snapshot.triple) {
-      ids.push(
-        snapshot.triple.local.docId,
-        snapshot.triple.merged.docId,
-        snapshot.triple.remote.docId,
-      );
+      docs.push(snapshot.triple.local, snapshot.triple.merged, snapshot.triple.remote);
     }
-    return ids;
+    return docs;
+  }
+
+  function snapshotDocIds(snapshot: TabSnapshot): number[] {
+    return snapshotDocs(snapshot).map((doc) => doc.docId);
+  }
+
+  function confirmDiscard(docs: DocView[]): boolean {
+    const dirty = docs.filter((doc) => doc.dirty && !doc.readonly);
+    if (dirty.length === 0) return true;
+    const names = dirty.map((doc) => doc.name).join(", ");
+    return window.confirm(
+      `Discard unsaved changes in ${names}?`,
+    );
   }
 
   function docsInUse(excluding: TabSnapshot | null = null): Set<number> {
@@ -1057,6 +1102,7 @@ export default function App() {
   }
 
   function closeTab(snapshot: TabSnapshot) {
+    if (!confirmDiscard(snapshotDocs(snapshot))) return;
     const used = docsInUse(snapshot);
     for (const docId of snapshotDocIds(snapshot)) {
       if (!used.has(docId)) void invoke("close_doc", { docId }).catch(() => {});
@@ -1065,12 +1111,12 @@ export default function App() {
   }
 
   function closeCurrentTab() {
-    const ids = [
-      ...(pair ? [pair.left.docId, pair.right.docId] : []),
-      ...(triple
-        ? [triple.local.docId, triple.merged.docId, triple.remote.docId]
-        : []),
+    const activeDocs = [
+      ...(pair ? [pair.left, pair.right] : []),
+      ...(triple ? [triple.local, triple.merged, triple.remote] : []),
     ];
+    if (!confirmDiscard(activeDocs)) return;
+    const ids = activeDocs.map((doc) => doc.docId);
     const used = new Set<number>();
     for (const tab of inactiveTabs) {
       for (const docId of snapshotDocIds(tab)) used.add(docId);
