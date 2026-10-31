@@ -265,6 +265,43 @@ async fn auto_merge(
     .map_err(|err| format!("auto-merge task failed: {err}"))?
 }
 
+/// Apply pending changes from one side into the middle document.
+#[tauri::command]
+async fn merge_all(
+    state: State<'_, Arc<AppState>>,
+    local_id: u64,
+    merged_id: u64,
+    remote_id: u64,
+    side: String,
+    resolve: bool,
+) -> Result<AutoMergeView, String> {
+    let side = match side.as_str() {
+        "local" => ccmp_core::merge::MergeSide::Local,
+        "remote" => ccmp_core::merge::MergeSide::Remote,
+        other => return Err(format!("unknown merge side: {other}")),
+    };
+    let state = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (local, merged, remote) = state.texts_of3(local_id, merged_id, remote_id)?;
+        let out = if resolve {
+            ccmp_core::merge::resolve_all(&merged, &local, &remote, side)
+        } else {
+            ccmp_core::merge::pull_all(&merged, &local, &remote, side)
+        };
+        let doc = state.with_doc(merged_id, |doc| {
+            doc.replace_text(&out.text)?;
+            Ok(doc.view())
+        })?;
+        Ok(AutoMergeView {
+            doc,
+            unresolved: out.unresolved,
+            applied: out.applied,
+        })
+    })
+    .await
+    .map_err(|err| format!("merge task failed: {err}"))?
+}
+
 /// Apply a batch of CodeMirror changes.
 #[tauri::command]
 fn apply_edits(
@@ -349,6 +386,7 @@ pub fn run() {
             open_triple,
             diff_triple,
             auto_merge,
+            merge_all,
             doc_text,
             apply_edits,
             doc_meta,

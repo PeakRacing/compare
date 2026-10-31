@@ -656,20 +656,63 @@ export default function App() {
         mergedId: current.merged.docId,
         remoteId: current.remote.docId,
       });
-      versions.current.set(result.doc.docId, result.doc.version);
-      updateDoc(result.doc.docId, result.doc);
-      setResync({
-        docId: result.doc.docId,
-        token: ++resyncToken.current,
-        text: result.doc.text,
-      });
-      setActiveChange(-1);
-      setNotice(
+      applyMergedView(
+        result,
         result.unresolved
           ? `Auto-merged ${result.applied} chunk(s); ${result.unresolved} conflict(s) remain`
           : `Auto-merged ${result.applied} chunk(s)`,
       );
-      scheduleDiff();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  autoMergeRef.current = () => void autoMerge();
+
+  function applyMergedView(
+    result: { doc: DocView; unresolved: number; applied: number },
+    message: string,
+  ) {
+    versions.current.set(result.doc.docId, result.doc.version);
+    updateDoc(result.doc.docId, result.doc);
+    setResync({
+      docId: result.doc.docId,
+      token: ++resyncToken.current,
+      text: result.doc.text,
+    });
+    setActiveChange(-1);
+    setNotice(message);
+    scheduleDiff();
+  }
+
+  async function mergeAll(side: "local" | "remote", resolve: boolean) {
+    const current = tripleRef.current;
+    if (!current) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await invoke<{
+        doc: DocView;
+        unresolved: number;
+        applied: number;
+      }>("merge_all", {
+        localId: current.local.docId,
+        mergedId: current.merged.docId,
+        remoteId: current.remote.docId,
+        side,
+        resolve,
+      });
+      const verb = resolve ? "Resolved" : "Pulled";
+      const suffix = result.unresolved
+        ? `; ${result.unresolved} conflict(s) remain`
+        : "";
+      applyMergedView(
+        result,
+        `${verb} ${result.applied} chunk(s) from ${side}${suffix}`,
+      );
     } catch (err) {
       setError(String(err));
     } finally {
@@ -1075,6 +1118,25 @@ export default function App() {
             >
               Auto-merge
             </button>
+            <select
+              className="merge-select"
+              disabled={!triple || busy}
+              value=""
+              title="Apply all changes from one side"
+              onChange={(event) => {
+                const [side, resolve] = event.target.value.split(":");
+                event.target.value = "";
+                if (side === "local" || side === "remote") {
+                  void mergeAll(side, resolve === "1");
+                }
+              }}
+            >
+              <option value="">Merge all…</option>
+              <option value="local:0">Pull all from local</option>
+              <option value="remote:0">Pull all from remote</option>
+              <option value="local:1">Resolve all with local</option>
+              <option value="remote:1">Resolve all with remote</option>
+            </select>
           </>
         ) : (
           <>
