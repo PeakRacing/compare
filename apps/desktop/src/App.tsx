@@ -119,6 +119,28 @@ import {
 type PaneSide = "left" | "right" | "local" | "merged" | "remote";
 type Mode = "pair" | "triple" | "folder" | "vc" | "image";
 
+type TabSnapshot = {
+  id: number;
+  title: string;
+  mode: Mode;
+  pair: PairView | null;
+  triple: TripleView | null;
+  folder: FolderSummary | null;
+  vc: VcStatus | null;
+  images: ImagePair | null;
+  paneLabels: Partial<Record<PaneSide, string>>;
+  syncPoints: SyncPoint[];
+  leftPath: string | null;
+  rightPath: string | null;
+  localPath: string | null;
+  mergedPath: string | null;
+  remotePath: string | null;
+  cursors: Partial<Record<PaneSide, Cursor>>;
+  activeChange: number;
+  activeSide: PaneSide;
+  elapsed: number | null;
+};
+
 type RecentEntry = {
   kind: "pair" | "triple" | "folder" | "vc" | "image";
   paths: string[];
@@ -683,6 +705,10 @@ export default function App() {
     () => loadCompareOptions().textFilters,
   );
   const [prefsOpen, setPrefsOpen] = useState(false);
+  const [inactiveTabs, setInactiveTabs] = useState<TabSnapshot[]>([]);
+  const currentTabId = useRef(1);
+  const nextTabId = useRef(2);
+  const launchHandled = useRef(false);
   const [syncPoints, setSyncPoints] = useState<SyncPoint[]>([]);
   const [patch, setPatch] = useState<string | null>(null);
   const [patchReverse, setPatchReverse] = useState(false);
@@ -820,6 +846,277 @@ export default function App() {
     return [];
   }
 
+  function baseName(path: string | null | undefined): string {
+    if (!path) return "untitled";
+    return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+  }
+
+  function currentTitle(): string {
+    if (mode === "triple" && triple) {
+      return `${baseName(triple.local.path)} ⇄ ${baseName(triple.remote.path)}`;
+    }
+    if (mode === "pair" && pair) {
+      return `${baseName(pair.left.path)} ↔ ${baseName(pair.right.path)}`;
+    }
+    if (mode === "folder" && folder) {
+      return folder.roots.map((root) => baseName(root)).join(" ⇄ ");
+    }
+    if (mode === "vc" && vc) return `${baseName(vc.root)} (${vc.vcs})`;
+    if (mode === "image" && images) {
+      return `${baseName(images.left.path)} ↔ ${baseName(images.right.path)}`;
+    }
+    return "New comparison";
+  }
+
+  function captureSnapshot(): TabSnapshot | null {
+    if (!pair && !triple && !folder && !vc && !images) return null;
+    return {
+      id: currentTabId.current,
+      title: currentTitle(),
+      mode,
+      pair,
+      triple,
+      folder,
+      vc,
+      images,
+      paneLabels,
+      syncPoints,
+      leftPath,
+      rightPath,
+      localPath,
+      mergedPath,
+      remotePath,
+      cursors,
+      activeChange,
+      activeSide,
+      elapsed,
+    };
+  }
+
+  function snapshotDocIds(snapshot: TabSnapshot): number[] {
+    const ids: number[] = [];
+    if (snapshot.pair) {
+      ids.push(snapshot.pair.left.docId, snapshot.pair.right.docId);
+    }
+    if (snapshot.triple) {
+      ids.push(
+        snapshot.triple.local.docId,
+        snapshot.triple.merged.docId,
+        snapshot.triple.remote.docId,
+      );
+    }
+    return ids;
+  }
+
+  function docsInUse(excluding: TabSnapshot | null = null): Set<number> {
+    const ids = new Set<number>();
+    if (pair) ids.add(pair.left.docId), ids.add(pair.right.docId);
+    if (triple) {
+      ids.add(triple.local.docId);
+      ids.add(triple.merged.docId);
+      ids.add(triple.remote.docId);
+    }
+    for (const tab of inactiveTabs) {
+      if (tab.id === excluding?.id) continue;
+      for (const docId of snapshotDocIds(tab)) ids.add(docId);
+    }
+    return ids;
+  }
+
+  async function refreshDocView(doc: DocView): Promise<DocView> {
+    await waitForDoc(doc.docId);
+    const [meta, text] = await Promise.all([
+      invoke<DocMeta>("doc_meta", { docId: doc.docId }),
+      invoke<string>("doc_text", { docId: doc.docId }),
+    ]);
+    return { ...doc, ...meta, text };
+  }
+
+  async function hydrateSnapshot(snapshot: TabSnapshot): Promise<TabSnapshot> {
+    const pair = snapshot.pair
+      ? {
+          ...snapshot.pair,
+          left: await refreshDocView(snapshot.pair.left),
+          right: await refreshDocView(snapshot.pair.right),
+        }
+      : null;
+    const triple = snapshot.triple
+      ? {
+          ...snapshot.triple,
+          local: await refreshDocView(snapshot.triple.local),
+          merged: await refreshDocView(snapshot.triple.merged),
+          remote: await refreshDocView(snapshot.triple.remote),
+        }
+      : null;
+    return { ...snapshot, pair, triple };
+  }
+
+  async function stashCurrent() {
+    const snapshot = captureSnapshot();
+    if (!snapshot) return;
+    const hydrated = await hydrateSnapshot(snapshot);
+    setInactiveTabs((prev) => [
+      ...prev.filter((tab) => tab.id !== hydrated.id),
+      hydrated,
+    ]);
+    currentTabId.current = nextTabId.current;
+    nextTabId.current += 1;
+  }
+
+  function restoreSnapshot(snapshot: TabSnapshot) {
+    setMode(snapshot.mode);
+    setPair(snapshot.pair);
+    setTriple(snapshot.triple);
+    setFolder(snapshot.folder);
+    setVc(snapshot.vc);
+    setImages(snapshot.images);
+    setPaneLabels(snapshot.paneLabels);
+    updateSyncPoints(snapshot.syncPoints);
+    setLeftPath(snapshot.leftPath);
+    setRightPath(snapshot.rightPath);
+    setLocalPath(snapshot.localPath);
+    setMergedPath(snapshot.mergedPath);
+    setRemotePath(snapshot.remotePath);
+    setCursors(snapshot.cursors);
+    setActiveChange(snapshot.activeChange);
+    setActiveSide(snapshot.activeSide);
+    setElapsed(snapshot.elapsed);
+    setError(null);
+    setNotice(null);
+    setPatch(null);
+    setResync(null);
+    setGotoValue(null);
+    setPrefsOpen(false);
+    setInlineMarks({});
+    pairRef.current = snapshot.pair;
+    tripleRef.current = snapshot.triple;
+    versions.current = new Map(
+      (snapshot.pair
+        ? [snapshot.pair.left, snapshot.pair.right]
+        : snapshot.triple
+          ? [
+              snapshot.triple.local,
+              snapshot.triple.merged,
+              snapshot.triple.remote,
+            ]
+          : []
+      ).map((doc) => [doc.docId, doc.version]),
+    );
+    queues.current.clear();
+    views.current = {};
+    syncLock.current = 0;
+    currentTabId.current = snapshot.id;
+    if (snapshot.mode === "folder" && snapshot.folder) {
+      // The folder store is global; rescan so lazy child lookups point at the
+      // restored tab's roots rather than the previously active scan.
+      void scanFolders(snapshot.folder.roots, folderOptionsRef.current, false);
+    }
+  }
+
+  async function switchTab(snapshot: TabSnapshot) {
+    const current = captureSnapshot();
+    const hydrated = current ? await hydrateSnapshot(current) : null;
+    setInactiveTabs((prev) => {
+      const kept = prev.filter(
+        (tab) => tab.id !== snapshot.id && tab.id !== hydrated?.id,
+      );
+      return hydrated ? [...kept, hydrated] : kept;
+    });
+    restoreSnapshot(snapshot);
+  }
+
+  function clearView() {
+    setPair(null);
+    setTriple(null);
+    setFolder(null);
+    setVc(null);
+    setImages(null);
+    setMode("pair");
+    setLeftPath(null);
+    setRightPath(null);
+    setLocalPath(null);
+    setMergedPath(null);
+    setRemotePath(null);
+    setPaneLabels({});
+    updateSyncPoints([]);
+    setCursors({});
+    setActiveChange(-1);
+    setActiveSide("left");
+    setElapsed(null);
+    setError(null);
+    setNotice(null);
+    setPatch(null);
+    setInlineMarks({});
+    setGotoValue(null);
+    pairRef.current = null;
+    tripleRef.current = null;
+    versions.current.clear();
+    queues.current.clear();
+    views.current = {};
+    syncLock.current = 0;
+  }
+
+  function closeTab(snapshot: TabSnapshot) {
+    const used = docsInUse(snapshot);
+    for (const docId of snapshotDocIds(snapshot)) {
+      if (!used.has(docId)) void invoke("close_doc", { docId }).catch(() => {});
+    }
+    setInactiveTabs((prev) => prev.filter((tab) => tab.id !== snapshot.id));
+  }
+
+  function closeCurrentTab() {
+    const ids = [
+      ...(pair ? [pair.left.docId, pair.right.docId] : []),
+      ...(triple
+        ? [triple.local.docId, triple.merged.docId, triple.remote.docId]
+        : []),
+    ];
+    const used = new Set<number>();
+    for (const tab of inactiveTabs) {
+      for (const docId of snapshotDocIds(tab)) used.add(docId);
+    }
+    for (const docId of ids) {
+      if (!used.has(docId)) void invoke("close_doc", { docId }).catch(() => {});
+    }
+    const next = inactiveTabs[inactiveTabs.length - 1];
+    clearView();
+    if (next) {
+      setInactiveTabs((prev) => prev.filter((tab) => tab.id !== next.id));
+      restoreSnapshot(next);
+    } else {
+      currentTabId.current = nextTabId.current;
+      nextTabId.current += 1;
+    }
+  }
+
+  async function newComparison() {
+    await stashCurrent();
+    clearView();
+    currentTabId.current = nextTabId.current;
+    nextTabId.current += 1;
+  }
+
+  async function backToFiles() {
+    const tab = [...inactiveTabs]
+      .reverse()
+      .find(
+        (item) =>
+          item.mode === "pair" || item.mode === "triple" || item.mode === "image",
+      );
+    if (tab) {
+      await switchTab(tab);
+      return;
+    }
+    if (pair || triple || images) {
+      setMode("pair");
+      return;
+    }
+    await stashCurrent();
+    clearView();
+    currentTabId.current = nextTabId.current;
+    nextTabId.current += 1;
+  }
+
   function updateDoc(docId: number, patch: Partial<DocView>) {
     setPair((prev) =>
       prev
@@ -901,7 +1198,6 @@ export default function App() {
       setLocalPath(entry.paths[0]);
       setMergedPath(entry.paths[1]);
       setRemotePath(entry.paths[2]);
-      closeDocs();
       void openTriple(entry.paths[0], entry.paths[1], entry.paths[2]);
     } else {
       setLeftPath(entry.paths[0]);
@@ -936,11 +1232,11 @@ export default function App() {
   }
 
   async function openImages(left: string, right: string) {
+    await stashCurrent();
     setBusy(true);
     setError(null);
     setNotice(null);
     setPaneLabels({});
-    closeDocs();
     try {
       const result = await invoke<ImagePair>("open_images", { left, right });
       setPair(null);
@@ -957,17 +1253,23 @@ export default function App() {
     }
   }
 
-  async function openPaths(left: string, right: string, readonly = false) {
+  async function openPaths(
+    left: string,
+    right: string,
+    readonly = false,
+    newTab = true,
+  ) {
     if (isImagePath(left) && isImagePath(right)) {
       return openImages(left, right);
     }
+    if (newTab) await stashCurrent();
+    else closeDocs();
     setBusy(true);
     setError(null);
     setNotice(null);
     setPaneLabels({});
     setImages(null);
     updateSyncPoints([]);
-    closeDocs();
     try {
       const started = performance.now();
       const result = await invoke<PairView>("open_pair", {
@@ -1008,13 +1310,15 @@ export default function App() {
     merged: string,
     remote: string,
     readonly = false,
+    newTab = true,
   ): Promise<TripleView | null> {
+    if (newTab) await stashCurrent();
+    else closeDocs();
     setBusy(true);
     setError(null);
     setNotice(null);
     setPaneLabels({});
     setImages(null);
-    closeDocs();
     try {
       const started = performance.now();
       const result = await invoke<TripleView>("open_triple", {
@@ -1078,12 +1382,16 @@ export default function App() {
     }
   }
 
-  async function scanFolders(paths: string[], options: ScanOptions) {
+  async function scanFolders(
+    paths: string[],
+    options: ScanOptions,
+    newTab = true,
+  ) {
+    if (newTab) await stashCurrent();
     setFolderBusy(true);
     setError(null);
     setNotice(null);
     try {
-      closeDocs();
       const summary = await invoke<FolderSummary>("folder_open", {
         paths,
         options,
@@ -1105,7 +1413,7 @@ export default function App() {
     const next = { ...folderOptionsRef.current, ...patch };
     folderOptionsRef.current = next;
     setFolderOptions(next);
-    if (folder && !folderBusy) void scanFolders(folder.roots, next);
+    if (folder && !folderBusy) void scanFolders(folder.roots, next, false);
   }
 
   function applyFolderFilters() {
@@ -1142,6 +1450,7 @@ export default function App() {
     setVcBusy(true);
     setError(null);
     setNotice(null);
+    await stashCurrent();
     try {
       const status = await invoke<VcStatus>("vc_status", { path });
       setVc(status);
@@ -1175,7 +1484,7 @@ export default function App() {
     setVcBusy(true);
     setError(null);
     setNotice(null);
-    closeDocs();
+    await stashCurrent();
     try {
       const result = await invoke<VcCompare>("vc_compare", {
         root: vc.root,
@@ -1510,10 +1819,10 @@ export default function App() {
   async function compare() {
     if (mode === "triple") {
       if (!localPath || !mergedPath || !remotePath) return;
-      await openTriple(localPath, mergedPath, remotePath);
+      await openTriple(localPath, mergedPath, remotePath, false, false);
     } else {
       if (!leftPath || !rightPath) return;
-      await openPaths(leftPath, rightPath);
+      await openPaths(leftPath, rightPath, false, false);
     }
   }
 
@@ -1851,109 +2160,103 @@ export default function App() {
     previous: () => goToChange(-1),
   };
 
-  useEffect(() => {
-    if (mode === "pair" && leftPath && rightPath) {
-      void openPaths(leftPath, rightPath);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [leftPath, rightPath]);
-
   // Command-line comparisons open immediately (Meld-compatible options are
   // parsed by the Rust side; multiple `--diff` groups are queued for tabs).
   useEffect(() => {
+    if (launchHandled.current) return;
+    launchHandled.current = true;
     void (async () => {
       try {
         const spec = await invoke<LaunchSpec>("launch_spec");
-        const group = spec.comparisons[0];
         const notes: string[] = [];
         if (spec.comparisonFile) {
           notes.push(
             `comparison files are not loaded yet (${spec.comparisonFile})`,
           );
         }
-        if (spec.comparisons.length > 1) {
-          notes.push(
-            `${spec.comparisons.length - 1} more command-line comparison(s) need tabs`,
-          );
-        }
-        if (!group) {
-          if (notes.length) setNotice(notes.join("; "));
-          return;
-        }
-        const files = group.paths;
-        if (files.length >= 3) {
-          setLocalPath(files[0]);
-          setMergedPath(files[1]);
-          setRemotePath(files[2]);
-          if (group.autoMerge) {
-            const triple = await openTriple(files[0], files[1], files[2]);
-            if (triple) {
-              if (group.labels.length >= 3) {
-                setPaneLabels({
-                  local: group.labels[0],
-                  merged: group.labels[1],
-                  remote: group.labels[2],
+        for (const group of spec.comparisons) {
+          const files = group.paths;
+          if (files.length >= 3) {
+            setLocalPath(files[0]);
+            setMergedPath(files[1]);
+            setRemotePath(files[2]);
+            if (group.autoMerge) {
+              const triple = await openTriple(files[0], files[1], files[2]);
+              if (triple) {
+                if (group.labels.length >= 3) {
+                  setPaneLabels({
+                    local: group.labels[0],
+                    merged: group.labels[1],
+                    remote: group.labels[2],
+                  });
+                }
+                const merged = await invoke<{
+                  doc: DocView;
+                  unresolved: number;
+                  applied: number;
+                }>("auto_merge", {
+                  localId: triple.local.docId,
+                  mergedId: triple.merged.docId,
+                  remoteId: triple.remote.docId,
                 });
+                applyMergedView(
+                  merged,
+                  merged.unresolved
+                    ? `Auto-merged ${merged.applied} chunk(s); ${merged.unresolved} conflict(s) remain`
+                    : `Auto-merged ${merged.applied} chunk(s)`,
+                );
+                if (group.output) {
+                  const meta = await invoke<DocMeta>("save_doc_as", {
+                    docId: merged.doc.docId,
+                    path: group.output,
+                  });
+                  updateDoc(meta.docId, meta);
+                  notes.push(`merge written to ${group.output}`);
+                }
               }
-              const merged = await invoke<{
-                doc: DocView;
-                unresolved: number;
-                applied: number;
-              }>("auto_merge", {
-                localId: triple.local.docId,
-                mergedId: triple.merged.docId,
-                remoteId: triple.remote.docId,
-              });
-              applyMergedView(
-                merged,
-                merged.unresolved
-                  ? `Auto-merged ${merged.applied} chunk(s); ${merged.unresolved} conflict(s) remain`
-                  : `Auto-merged ${merged.applied} chunk(s)`,
-              );
-              if (group.output) {
-                const meta = await invoke<DocMeta>("save_doc_as", {
-                  docId: merged.doc.docId,
-                  path: group.output,
+            } else {
+              try {
+                const summary = await invoke<FolderSummary>("folder_open", {
+                  paths: [files[0], files[1], files[2]],
+                  options: folderOptionsRef.current,
                 });
-                updateDoc(meta.docId, meta);
-                notes.push(`merge written to ${group.output}`);
+                setError(null);
+                setFolder(summary);
+                setMode("folder");
+              } catch {
+                const triple = await openTriple(files[0], files[1], files[2]);
+                if (triple && group.labels.length >= 3) {
+                  setPaneLabels({
+                    local: group.labels[0],
+                    merged: group.labels[1],
+                    remote: group.labels[2],
+                  });
+                }
               }
             }
-          } else {
+          } else if (files.length >= 2) {
+            setLeftPath(files[0]);
+            setRightPath(files[1]);
             try {
               const summary = await invoke<FolderSummary>("folder_open", {
-                paths: [files[0], files[1], files[2]],
+                paths: [files[0], files[1]],
                 options: folderOptionsRef.current,
               });
               setError(null);
               setFolder(summary);
               setMode("folder");
             } catch {
-              void openTriple(files[0], files[1], files[2]);
+              await openPaths(files[0], files[1]);
+              if (group.labels.length >= 2) {
+                setPaneLabels({
+                  left: group.labels[0],
+                  right: group.labels[1],
+                });
+              }
             }
+          } else if (files.length === 1) {
+            await openVc(files[0]);
           }
-        } else if (files.length >= 2) {
-          setLeftPath(files[0]);
-          setRightPath(files[1]);
-          try {
-            const summary = await invoke<FolderSummary>("folder_open", {
-              paths: [files[0], files[1]],
-              options: folderOptionsRef.current,
-            });
-            setError(null);
-            setFolder(summary);
-            setMode("folder");
-          } catch {
-            await openPaths(files[0], files[1]);
-            if (group.labels.length >= 2) {
-              setPaneLabels({
-                left: group.labels[0],
-                right: group.labels[1],
-              });
-            }
-          }
-        } else if (files.length === 1) {
-          void openVc(files[0]);
         }
         if (notes.length) setNotice(notes.join("; "));
       } catch {
@@ -1961,6 +2264,21 @@ export default function App() {
       }
     })();
   }, []);
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    (
+      window as unknown as {
+        __ccmpOpen?: Record<string, (...args: never[]) => unknown>;
+      }
+    ).__ccmpOpen = {
+      pair: openPaths as (...args: never[]) => unknown,
+      triple: openTriple as (...args: never[]) => unknown,
+      folders: scanFolders as (...args: never[]) => unknown,
+      vc: openVc as (...args: never[]) => unknown,
+      images: openImages as (...args: never[]) => unknown,
+    };
+  });
 
   useEffect(() => {
     setActiveChange(-1);
@@ -2107,6 +2425,8 @@ export default function App() {
 
   const leftDoc = pair?.left ?? null;
   const rightDoc = pair?.right ?? null;
+  const hasView = Boolean(pair || triple || folder || vc || images);
+  const tabTitle = currentTitle();
   const localDoc = triple?.local ?? null;
   const mergedDoc = triple?.merged ?? null;
   const remoteDoc = triple?.remote ?? null;
@@ -2276,7 +2596,7 @@ export default function App() {
                   } (${vc.vcs})`
                 : "no repository"}
             </span>
-            <button onClick={() => setMode("pair")}>Files</button>
+            <button onClick={() => void backToFiles()}>Files</button>
           </>
         ) : mode === "folder" ? (
           <>
@@ -2343,7 +2663,7 @@ export default function App() {
                     .join("  vs  ")
                 : "no folders"}
             </span>
-            <button onClick={() => setMode("pair")}>Files</button>
+            <button onClick={() => void backToFiles()}>Files</button>
           </>
         ) : mode === "image" ? (
           <>
@@ -2352,7 +2672,7 @@ export default function App() {
             <button disabled={busy} onClick={() => void compare()}>
               Compare
             </button>
-            <button onClick={() => setMode("pair")}>Files</button>
+            <button onClick={() => void backToFiles()}>Files</button>
             <button onClick={() => void openFolders()}>Folders…</button>
             <button onClick={() => (vc ? setMode("vc") : void openVc())}>
               {vc ? "VC" : "VC…"}
@@ -2436,6 +2756,42 @@ export default function App() {
           </>
         )}
       </header>
+
+      {(hasView || inactiveTabs.length > 0) && (
+        <div className="tabbar">
+          {inactiveTabs.map((tab) => (
+            <div className="tab" key={tab.id} title={tab.title}>
+              <button className="tab-label" onClick={() => void switchTab(tab)}>
+                {tab.title}
+              </button>
+              <button
+                className="tab-close"
+                title="Close tab"
+                onClick={() => closeTab(tab)}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+          <div className="tab tab-active" title={tabTitle}>
+            <span className="tab-label">{tabTitle}</span>
+            <button
+              className="tab-close"
+              title="Close tab"
+              onClick={closeCurrentTab}
+            >
+              ×
+            </button>
+          </div>
+          <button
+            className="tab-new"
+            title="New comparison tab"
+            onClick={() => void newComparison()}
+          >
+            +
+          </button>
+        </div>
+      )}
 
       {(mode === "pair" || mode === "triple") && (
         <div className="diffbar">

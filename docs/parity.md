@@ -15,7 +15,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | Read-only toggle, overwrite mode | partial (toggle; overwrite pending) |
 | File | Undo/redo | done (CM6 history; deltas mirrored to Rust) |
 | File | Status bar encoding/EOL/line-col | partial (encoding/EOL/lines/dirty) |
-| File | Tabs, dirty markers, drag & drop | partial (dirty markers; tabs pending) |
+| File | Tabs, dirty markers, drag & drop | partial (tab bar with pair/triple/folder/VC/image tabs, dirty markers; drag & drop pending) |
 | File | Swap panes, push/pull changes, delete to trash | done (toolbar + Alt+\ / Alt+Left / Alt+Right / Alt+Delete) |
 | File | Open external / reveal folder, copy full path | partial (open file + reveal + copy path; open containing folder pending) |
 | File | Copy/delete change above/below | partial (copy/delete current change; above/below pending) |
@@ -49,7 +49,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | Shell | Window state, theme, single instance | planned |
 | Shell | Save-confirm, help, about | planned |
 | Shell | i18n en + zh-CN | planned |
-| CLI | Meld-compatible options and `@blank` | partial (`-L`, `-o`, `--auto-merge`, `--diff` groups, `@blank` wired; `--comparison-file` parsed but not loaded; `--newtab` needs tabs) |
+| CLI | Meld-compatible options and `@blank` | partial (`-L`, `-o`, `--auto-merge`, `--diff` groups open as tabs, `@blank` wired; `--comparison-file` parsed but not loaded) |
 | CLI | Headless diff/merge (`ccmp diff`, `ccmp merge --style merge\|diff3\|zdiff3 --favor`) | done |
 | Packaging | Windows/macOS/Linux installers + portable | planned (M6) |
 

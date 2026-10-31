@@ -6,9 +6,10 @@ built on a Rust engine with a Tauri 2 + React + CodeMirror 6 frontend.
 
 > Status: **v0.1 preview**. Two- and three-pane file comparison, recursive
 > folder comparison, Git status/diff/merge, image and archive comparison,
-> sync points, patch export, recent comparisons and a headless CLI are
-> implemented. Remaining parity gaps (tabs, preferences dialog, extra VCS and
-> archive helpers) are tracked in [docs/parity.md](docs/parity.md).
+> multi-tab navigation, preferences, syntax and intra-line highlighting, sync
+> points, patch export, recent comparisons and a headless CLI are implemented.
+> Remaining parity gaps (extra VCS and archive helpers, cross-pane find, folder
+> columns) are tracked in [docs/parity.md](docs/parity.md).
 
 ## Why
 
