@@ -1986,7 +1986,28 @@ export default function App() {
   function copyChunk(direction: "leftToRight" | "rightToLeft") {
     const selected = changeForAction();
     if (!selected || "merged_start" in selected.chunk) return;
-    const { chunk } = selected;
+    applyCopy(selected.chunk, direction);
+  }
+
+  function chunkOffsetIndex(offset: number): number {
+    if (!changes.length) return -1;
+    const base = activeChange >= 0 ? activeChange : 0;
+    const index = base + offset;
+    return index >= 0 && index < changes.length ? index : -1;
+  }
+
+  function copyChunkAt(offset: number, direction: "leftToRight" | "rightToLeft") {
+    const index = chunkOffsetIndex(offset);
+    if (index < 0) return;
+    const chunk = changes[index];
+    if ("merged_start" in chunk) return;
+    applyCopy(chunk, direction);
+  }
+
+  function applyCopy(
+    chunk: Chunk,
+    direction: "leftToRight" | "rightToLeft",
+  ) {
     const source =
       direction === "leftToRight"
         ? views.current.left
@@ -2134,7 +2155,18 @@ export default function App() {
   function deleteChange() {
     const selected = changeForAction();
     if (!selected || "merged_start" in selected.chunk) return;
-    const { chunk } = selected;
+    applyDelete(selected.chunk);
+  }
+
+  function deleteChangeAt(offset: number) {
+    const index = chunkOffsetIndex(offset);
+    if (index < 0) return;
+    const chunk = changes[index];
+    if ("merged_start" in chunk) return;
+    applyDelete(chunk);
+  }
+
+  function applyDelete(chunk: Chunk) {
     const view = views.current[activeSide];
     if (!view) return;
     const start = activeSide === "left" ? chunk.base_start : chunk.target_start;
@@ -2146,6 +2178,15 @@ export default function App() {
     view.dispatch({ changes: { from, to, insert: "" }, selection: { anchor: from } });
     view.focus();
     setActiveChange(-1);
+  }
+
+  function runChunkAction(action: string) {
+    if (action === "copyAbove") copyChunkAt(-1, "leftToRight");
+    else if (action === "copyBelow") copyChunkAt(1, "leftToRight");
+    else if (action === "copyAboveBack") copyChunkAt(-1, "rightToLeft");
+    else if (action === "copyBelowBack") copyChunkAt(1, "rightToLeft");
+    else if (action === "deleteAbove") deleteChangeAt(-1);
+    else if (action === "deleteBelow") deleteChangeAt(1);
   }
 
   function activeEditor(): EditorView | null {
@@ -3023,6 +3064,25 @@ export default function App() {
             >
               Delete change
             </button>
+            <select
+              className="merge-select"
+              value=""
+              disabled={!changes.length}
+              title="Copy or delete the change above or below the current one"
+              onChange={(event) => {
+                const action = event.target.value;
+                event.target.value = "";
+                runChunkAction(action);
+              }}
+            >
+              <option value="">Change…</option>
+              <option value="copyAbove">Copy above →</option>
+              <option value="copyBelow">Copy below →</option>
+              <option value="copyAboveBack">← Copy above</option>
+              <option value="copyBelowBack">← Copy below</option>
+              <option value="deleteAbove">Delete above</option>
+              <option value="deleteBelow">Delete below</option>
+            </select>
           </>
         )}
         {mode === "pair" ? (

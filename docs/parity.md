@@ -18,7 +18,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | Tabs, dirty markers, drag & drop | partial (tab bar with pair/triple/folder/VC/image tabs, dirty markers; drag & drop pending) |
 | File | Swap panes, push/pull changes, delete to trash | done (toolbar + Alt+\ / Alt+Left / Alt+Right / Alt+Delete) |
 | File | Open external / reveal folder, copy full path | partial (open file + reveal + copy path; open containing folder pending) |
-| File | Copy/delete change above/below | partial (copy/delete current change; above/below pending) |
+| File | Copy/delete change above/below | done (Change… menu: copy above/below in both directions, delete above/below) |
 | File | Next/prev change, diff, conflict | done (change + conflict navigation; prev/next-diff shortcut pending) |
 | File | Merge all left/right/all | done (auto-merge, pull all, resolve all) |
 | File | Sync points | done (add/clear at active line; segment-aligned diff) |
