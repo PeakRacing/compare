@@ -52,11 +52,11 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | Shell | i18n en + zh-CN | planned |
 | CLI | Meld-compatible options and `@blank` | partial (`-L`, `-o`, `--auto-merge`, `--diff` groups open as tabs, `@blank` and `.meldcmp` comparison files/`--comparison-file` load File/Folder/Version control/Merge comparisons; the current comparison can be exported with `Save cmp…`) |
 | CLI | Headless diff/merge (`ccmp diff`, `ccmp merge --style merge\|diff3\|zdiff3 --favor`) | done |
-| Packaging | Windows/macOS/Linux installers + portable | planned (M6) |
+| Packaging | Windows/macOS/Linux installers + portable | partial (Windows portable executable and NSIS installer built and verified; macOS/Linux use the same Tauri bundle config, CI artifacts pending) |
 
-Explicit non-goals for v1: GVFS remote URIs, writing inside archives, pixel
-diffing, patch application, GNOME pixel-identical layout, signed/notarised
-builds by default.
+Explicit non-goals for v1: GVFS remote URIs, writing inside archives,
+patch application, GNOME pixel-identical layout, signed/notarised builds by
+default.
 
 
 

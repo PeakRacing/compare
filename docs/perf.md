@@ -34,12 +34,12 @@ and are logged to the browser console in dev builds.
 
 | Scenario | Result | Budget |
 | --- | --- | --- |
-| Portable executable size | 15.0 MB | ≤ 20 MB |
+| Portable executable size | 15.3 MB | ≤ 20 MB |
 | Cold launch → 100k-line pair diff rendered | 1.34 s | ≤ 3.0 s |
 | 100k-line pair diff (backend, 1% mutations) | 301 ms | ≤ 350 ms |
 | RSS after 100k-line pair load | 44 MB | ≤ 180 MB |
 | Engine bench, 1k / 10k / 100k lines | 0.10 / 1.5 / 116 ms | 50 / 350 ms (10k/100k) |
-| NSIS installer size (Windows x64) | 4.14 MB | ≤ 20 MB |
+| NSIS installer size (Windows x64) | 4.21 MB | ≤ 20 MB |
 
 Measured with `target/release/codecomparison.exe` on 2026-11-01, Windows 11,
 100 000-line synthetic files (3.33 MiB each, every 97th line changed). The

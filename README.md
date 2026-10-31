@@ -27,7 +27,7 @@ moves the expensive work (diffing, scanning, decoding, VCS) into Rust:
 - a native shell (WebView2 / WKWebView / WebKitGTK) instead of a Python runtime.
 
 Measured on a 100 000-line pair: 301 ms diff, 1.34 s cold launch to rendered
-result, 44 MB RSS, 15.0 MB executable. See [docs/perf.md](docs/perf.md).
+result, 44 MB RSS, 15.3 MB executable. See [docs/perf.md](docs/perf.md).
 
 ## Requirements
 
@@ -54,7 +54,7 @@ npm run tauri dev
 
 Production build: `cd apps/desktop && npm run tauri build`. On Windows this
 writes a portable executable to `target/release/codecomparison.exe` and an
-NSIS installer to `target/release/bundle/nsis/` (4.14 MiB).
+NSIS installer to `target/release/bundle/nsis/` (4.21 MiB).
 
 ## Layout
 

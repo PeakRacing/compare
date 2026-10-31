@@ -2783,6 +2783,8 @@ export default function App() {
         : null);
     if (savedPath) {
       await applySavedComparison(savedPath, notes);
+      // Let the restored comparison render so the next group stashes it as a tab.
+      await new Promise((resolve) => setTimeout(resolve, 80));
     }
     for (const group of spec.comparisons) {
       if (
@@ -2795,9 +2797,6 @@ export default function App() {
       }
       const files = group.paths;
       if (files.length >= 3) {
-        setLocalPath(files[0]);
-        setMergedPath(files[1]);
-        setRemotePath(files[2]);
         if (group.autoMerge) {
           const triple = await openTriple(files[0], files[1], files[2]);
           if (triple) {
@@ -2838,7 +2837,11 @@ export default function App() {
               paths: [files[0], files[1], files[2]],
               options: folderOptionsRef.current,
             });
+            await stashCurrent();
             setError(null);
+            setPair(null);
+            setTriple(null);
+            setImages(null);
             setFolder(summary);
             setMode("folder");
           } catch {
@@ -2853,14 +2856,16 @@ export default function App() {
           }
         }
       } else if (files.length >= 2) {
-        setLeftPath(files[0]);
-        setRightPath(files[1]);
         try {
           const summary = await invoke<FolderSummary>("folder_open", {
             paths: [files[0], files[1]],
             options: folderOptionsRef.current,
           });
+          await stashCurrent();
           setError(null);
+          setPair(null);
+          setTriple(null);
+          setImages(null);
           setFolder(summary);
           setMode("folder");
         } catch {
