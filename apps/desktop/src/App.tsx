@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { confirm as confirmDialog, open, save } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { EditorState, type Text } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -689,6 +690,7 @@ export default function App() {
   const [paneLabels, setPaneLabels] = useState<
     Partial<Record<PaneSide, string>>
   >({});
+  const paneLabelsRef = useRef<Partial<Record<PaneSide, string>>>({});
   const [folderOptions, setFolderOptions] = useState<ScanOptions>(() =>
     loadFolderOptions(),
   );
@@ -705,6 +707,7 @@ export default function App() {
     () => loadCompareOptions().textFilters,
   );
   const [prefsOpen, setPrefsOpen] = useState(false);
+  const [closePromptDocs, setClosePromptDocs] = useState<DocView[]>([]);
   const [inactiveTabs, setInactiveTabs] = useState<TabSnapshot[]>([]);
   const currentTabId = useRef(1);
   const nextTabId = useRef(2);
@@ -840,29 +843,21 @@ export default function App() {
   }, [triple]);
 
   useEffect(() => {
+    paneLabelsRef.current = paneLabels;
+  }, [paneLabels]);
+
+  useEffect(() => {
     let dispose: (() => void) | undefined;
     let mounted = true;
     void (async () => {
       try {
-        const { getCurrentWindow } = await import("@tauri-apps/api/window");
         const win = getCurrentWindow();
         const unlisten = await win.onCloseRequested((event) => {
           if (forceClose.current) return;
           const dirty = docsList().filter((doc) => doc.dirty && !doc.readonly);
           if (dirty.length === 0) return;
           event.preventDefault();
-          void (async () => {
-
-            const names = dirty.map((doc) => doc.name).join(", ");
-            const discard = await confirmDialog(
-              `Discard unsaved changes in ${names}?`,
-              { title: "Unsaved changes", kind: "warning" },
-            );
-            if (discard) {
-              forceClose.current = true;
-              await win.close();
-            }
-          })();
+          setClosePromptDocs(dirty);
         });
         if (mounted) dispose = unlisten;
         else unlisten();
@@ -875,6 +870,14 @@ export default function App() {
       dispose?.();
     };
   }, []);
+
+  function discardAndClose() {
+    forceClose.current = true;
+    setClosePromptDocs([]);
+    void getCurrentWindow()
+      .destroy()
+      .catch((err) => setError(String(err)));
+  }
 
   function docsList(): DocView[] {
     const t = tripleRef.current;
@@ -907,23 +910,40 @@ export default function App() {
   }
 
   function captureSnapshot(): TabSnapshot | null {
-    if (!pair && !triple && !folder && !vc && !images) return null;
+    // Launch can open several comparisons before React re-renders this effect's
+    // closure, so read the live views from refs instead of state.
+    const activePair = pairRef.current;
+    const activeTriple = tripleRef.current;
+    if (
+      !activePair &&
+      !activeTriple &&
+      !folder &&
+      !vc &&
+      !images
+    ) {
+      return null;
+    }
+    const title = activePair
+      ? `${baseName(activePair.left.path)} ↔ ${baseName(activePair.right.path)}`
+      : activeTriple
+        ? `${baseName(activeTriple.local.path)} ⇄ ${baseName(activeTriple.remote.path)}`
+        : currentTitle();
     return {
       id: currentTabId.current,
-      title: currentTitle(),
-      mode,
-      pair,
-      triple,
+      title,
+      mode: activePair ? "pair" : activeTriple ? "triple" : mode,
+      pair: activePair,
+      triple: activeTriple,
       folder,
       vc,
       images,
-      paneLabels,
-      syncPoints,
-      leftPath,
-      rightPath,
-      localPath,
-      mergedPath,
-      remotePath,
+      paneLabels: paneLabelsRef.current,
+      syncPoints: syncPointsRef.current,
+      leftPath: activePair?.left.path ?? leftPath,
+      rightPath: activePair?.right.path ?? rightPath,
+      localPath: activeTriple?.local.path ?? localPath,
+      mergedPath: activeTriple?.merged.path ?? mergedPath,
+      remotePath: activeTriple?.remote.path ?? remotePath,
       cursors,
       activeChange,
       activeSide,
@@ -2303,6 +2323,9 @@ export default function App() {
           } else if (files.length === 1) {
             await openVc(files[0]);
           }
+          // Let React commit this comparison and refresh the view refs before
+          // the next group stashes it as a background tab.
+          await new Promise((resolve) => setTimeout(resolve, 80));
         }
         if (notes.length) setNotice(notes.join("; "));
       } catch {
@@ -2805,30 +2828,41 @@ export default function App() {
 
       {(hasView || inactiveTabs.length > 0) && (
         <div className="tabbar">
-          {inactiveTabs.map((tab) => (
-            <div className="tab" key={tab.id} title={tab.title}>
-              <button className="tab-label" onClick={() => void switchTab(tab)}>
-                {tab.title}
-              </button>
-              <button
-                className="tab-close"
-                title="Close tab"
-                onClick={() => closeTab(tab)}
-              >
-                ×
-              </button>
-            </div>
-          ))}
-          <div className="tab tab-active" title={tabTitle}>
-            <span className="tab-label">{tabTitle}</span>
-            <button
-              className="tab-close"
-              title="Close tab"
-              onClick={closeCurrentTab}
-            >
-              ×
-            </button>
-          </div>
+          {[
+            ...inactiveTabs.map((tab) => ({ id: tab.id, title: tab.title, tab })),
+            { id: currentTabId.current, title: tabTitle, tab: null },
+          ]
+            .sort((a, b) => a.id - b.id)
+            .map(({ id, title, tab }) =>
+              tab ? (
+                <div className="tab" key={id} title={title}>
+                  <button
+                    className="tab-label"
+                    onClick={() => void switchTab(tab)}
+                  >
+                    {title}
+                  </button>
+                  <button
+                    className="tab-close"
+                    title="Close tab"
+                    onClick={() => closeTab(tab)}
+                  >
+                    ×
+                  </button>
+                </div>
+              ) : (
+                <div className="tab tab-active" key={id} title={title}>
+                  <span className="tab-label">{title}</span>
+                  <button
+                    className="tab-close"
+                    title="Close tab"
+                    onClick={closeCurrentTab}
+                  >
+                    ×
+                  </button>
+                </div>
+              ),
+            )}
           <button
             className="tab-new"
             title="New comparison tab"
@@ -3308,6 +3342,23 @@ export default function App() {
           onReset={resetPreferences}
           onClose={() => setPrefsOpen(false)}
         />
+      )}
+      {closePromptDocs.length > 0 && (
+        <div className="modal-backdrop">
+          <div className="close-prompt" role="dialog" aria-modal="true">
+            <h3>Unsaved changes</h3>
+            <p>
+              Discard unsaved changes in{" "}
+              <strong>{closePromptDocs.map((doc) => doc.name).join(", ")}</strong>?
+            </p>
+            <div className="close-actions">
+              <button onClick={() => setClosePromptDocs([])}>Cancel</button>
+              <button className="danger" onClick={discardAndClose}>
+                Discard and close
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

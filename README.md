@@ -51,7 +51,7 @@ npm run tauri dev
 
 Production build: `cd apps/desktop && npm run tauri build`. On Windows this
 writes a portable executable to `target/release/codecomparison.exe` and an
-NSIS installer to `target/release/bundle/nsis/` (3.65 MiB).
+NSIS installer to `target/release/bundle/nsis/` (4.06 MiB).
 
 ## Layout
 

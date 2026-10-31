@@ -47,7 +47,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | Image | Side-by-side image view, zoom/fit/pan | done |
 | Shell | New-comparison dialog, recent, preferences | partial (recent comparisons and a preferences modal for editor, comparison and folder options done; new-comparison dialog pending) |
 | Shell | Window state, theme, single instance | planned |
-| Shell | Save-confirm, help, about | planned |
+| Shell | Save-confirm, help, about | partial (unsaved-changes prompt on window close, listing every dirty document; tab-close confirmation and help/about pending) |
 | Shell | i18n en + zh-CN | planned |
 | CLI | Meld-compatible options and `@blank` | partial (`-L`, `-o`, `--auto-merge`, `--diff` groups open as tabs, `@blank` wired; `--comparison-file` parsed but not loaded) |
 | CLI | Headless diff/merge (`ccmp diff`, `ccmp merge --style merge\|diff3\|zdiff3 --favor`) | done |
