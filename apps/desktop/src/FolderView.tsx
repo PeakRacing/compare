@@ -103,6 +103,9 @@ export function FolderView({
   const [loading, setLoading] = useState<number | null>(null);
   const [version, setVersion] = useState(0);
   const [marked, setMarked] = useState<Map<number, FolderNode>>(() => new Map());
+  const [flat, setFlat] = useState(false);
+  const [flatNodes, setFlatNodes] = useState<FolderNode[] | null>(null);
+  const [flatLoading, setFlatLoading] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<{
     node: FolderNode;
     side: number;
@@ -119,6 +122,8 @@ export function FolderView({
     setSelected(null);
     setSelectedSide(null);
     setMarked(new Map());
+    setFlat(false);
+    setFlatNodes(null);
     setVersion((value) => value + 1);
   }, [summary]);
 
@@ -132,6 +137,11 @@ export function FolderView({
   }, []);
 
   const rows = useMemo<Row[]>(() => {
+    if (flat && flatNodes) {
+      return flatNodes
+        .filter((node) => visibleStates.has(rowState(node)))
+        .map((node) => ({ node, depth: 0 }));
+    }
     const out: Row[] = [];
     const walk = (nodes: FolderNode[], depth: number) => {
       for (const node of nodes) {
@@ -145,7 +155,26 @@ export function FolderView({
     };
     walk(summary.children, 0);
     return out;
-  }, [summary, expanded, version, visibleStates]);
+  }, [summary, expanded, version, visibleStates, flat, flatNodes]);
+
+  async function toggleFlat() {
+    if (flat) {
+      setFlat(false);
+      return;
+    }
+    if (!flatNodes) {
+      setFlatLoading(true);
+      try {
+        setFlatNodes(await invoke<FolderNode[]>("folder_flat"));
+      } catch (error) {
+        onNotice(String(error));
+        return;
+      } finally {
+        setFlatLoading(false);
+      }
+    }
+    setFlat(true);
+  }
 
   async function toggle(node: FolderNode) {
     if (!node.is_dir) return;
@@ -349,6 +378,14 @@ export function FolderView({
         >
           Clear marks
         </button>
+        <button
+          type="button"
+          disabled={flatLoading}
+          className={flat ? "state-toggle active" : "state-toggle"}
+          onClick={() => void toggleFlat()}
+        >
+          {flatLoading ? "…" : flat ? "Tree" : "Flatten"}
+        </button>
         <span className="folder-filter-label">Show</span>
         {(["same", "modified", "new", "missing"] as RowState[]).map((state) => (
           <button
@@ -451,7 +488,9 @@ export function FolderView({
                           ) : (
                             <span className="folder-caret" />
                           )}
-                          <span className="folder-name">{node.name}</span>
+                          <span className="folder-name" title={node.path}>
+                            {flat ? node.path : node.name}
+                          </span>
                           {!node.is_dir && (
                             <span className="folder-size">
                               {formatSize(entry.size)}

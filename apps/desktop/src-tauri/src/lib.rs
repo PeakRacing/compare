@@ -748,6 +748,22 @@ fn folder_children(store: State<'_, FolderStore>, parent: u32) -> Result<Vec<Nod
         .collect())
 }
 
+/// All file rows in pre-order, used by the flattened folder view.
+#[tauri::command]
+fn folder_flat(store: State<'_, FolderStore>) -> Result<Vec<Node>, String> {
+    let guard = store.lock()?;
+    let state = guard
+        .as_ref()
+        .ok_or_else(|| "no folder comparison is open".to_owned())?;
+    Ok(state
+        .scan
+        .nodes
+        .iter()
+        .filter(|node| !node.is_dir)
+        .cloned()
+        .collect())
+}
+
 /// Absolute path of a row on one side, used to open a file comparison.
 #[tauri::command]
 fn folder_path(store: State<'_, FolderStore>, node_id: u32, side: usize) -> Result<String, String> {
@@ -1197,6 +1213,7 @@ pub fn run() {
             folder_open,
             folder_refresh,
             folder_children,
+            folder_flat,
             folder_path,
             folder_copy,
             folder_delete,

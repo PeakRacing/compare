@@ -37,7 +37,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | Folder | Ignore case, normalize encoding, shallow compare | partial (ignore-case/shallow UI done; normalize encoding pending) |
 | Folder | Ignore symlinks | done |
 | Folder | Copy left/right, delete, mark + compare-marked | done (copy both directions, trash delete with in-app confirmation, per-file marks and Compare marked opens one tab per pair) |
-| Folder | Flatten folders, auto-compare, summary bars | partial (footer summary; flatten/auto-compare pending) |
+| Folder | Flatten folders, auto-compare, summary bars | partial (tree/flatten toggle and footer summary; auto-compare pending) |
 | Folder | Archives (zip/tar built-in; 7z/rar/... helpers) | partial (zip + tar/gz/bz2/xz/zst built-in, read-only; helper formats pending) |
 | VC | Git/Hg/SVN/Bzr/Darcs/CVS states + filters | partial (git status/states/filters; other VCS pending) |
 | VC | Compare, add/unstage/remove/revert/resolve/delete-locally | partial (git compare/add/remove/discard/resolve; unstage pending) |
