@@ -770,6 +770,119 @@ function PreferencesDialog({
   );
 }
 
+function NewComparisonDialog({
+  onOpen,
+  onClose,
+}: {
+  onOpen(paths: string[]): void;
+  onClose(): void;
+}) {
+  const [paths, setPaths] = useState<string[]>(["", ""]);
+
+  function update(index: number, value: string) {
+    setPaths((current) =>
+      current.map((item, itemIndex) => (itemIndex === index ? value : item)),
+    );
+  }
+
+  async function browseFile(index: number) {
+    const picked = await open({ multiple: false, title: "Choose a file" });
+    if (typeof picked === "string") update(index, picked);
+  }
+
+  async function browseFolder(index: number) {
+    const picked = await open({
+      multiple: false,
+      directory: true,
+      title: "Choose a folder",
+    });
+    if (typeof picked === "string") update(index, picked);
+  }
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const filled = paths.filter((path) => path.trim().length > 0);
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        className="prefs-dialog new-dialog"
+        role="dialog"
+        aria-modal="true"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <header className="prefs-head">
+          <strong>New comparison</strong>
+          <button onClick={onClose}>Close</button>
+        </header>
+        <div className="prefs-body">
+          <section className="prefs-section">
+            <h4>Paths to compare</h4>
+            {paths.map((path, index) => (
+              <div className="new-row" key={index}>
+                <input
+                  type="text"
+                  value={path}
+                  placeholder={
+                    index === 0
+                      ? "First file or folder"
+                      : index === 1
+                        ? "Second file or folder"
+                        : "Third file (3-way merge)"
+                  }
+                  onChange={(event) => update(index, event.target.value)}
+                />
+                <button onClick={() => void browseFile(index)}>File…</button>
+                <button onClick={() => void browseFolder(index)}>Folder…</button>
+                {paths.length === 3 && (
+                  <button
+                    onClick={() =>
+                      setPaths((current) => current.slice(0, 2))
+                    }
+                  >
+                    −
+                  </button>
+                )}
+              </div>
+            ))}
+            {paths.length === 2 && (
+              <button
+                className="new-add"
+                onClick={() => setPaths((current) => [...current, ""])}
+              >
+                + Add third path (3-way)
+              </button>
+            )}
+            <p className="prefs-hint">
+              Two paths compare side by side; folders compare recursively; three
+              paths open a three-way merge.
+            </p>
+          </section>
+        </div>
+        <footer className="prefs-foot">
+          <button
+            disabled={filled.length < 2}
+            onClick={() => {
+              onOpen(filled);
+              onClose();
+            }}
+          >
+            Compare
+          </button>
+          <span className="prefs-spacer" />
+          <button onClick={onClose}>Cancel</button>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [mode, setMode] = useState<Mode>("pair");
   const [leftPath, setLeftPath] = useState<string | null>(null);
@@ -818,6 +931,7 @@ export default function App() {
     () => loadCompareOptions().textFilters,
   );
   const [prefsOpen, setPrefsOpen] = useState(false);
+  const [newOpen, setNewOpen] = useState(false);
   const [closePromptDocs, setClosePromptDocs] = useState<DocView[]>([]);
   const [askPrompt, setAskPrompt] = useState<AskPrompt | null>(null);
   const [inactiveTabs, setInactiveTabs] = useState<TabSnapshot[]>([]);
@@ -3124,6 +3238,7 @@ export default function App() {
           <span className="brand-mark">◧</span>
           <span>CodeComparison</span>
         </div>
+        <button onClick={() => setNewOpen(true)}>New…</button>
         <select
           className="recent-select"
           value=""
@@ -3948,6 +4063,12 @@ export default function App() {
         <div className="drop-overlay" aria-hidden="true">
           <div className="drop-card">Drop files or folders to compare</div>
         </div>
+      )}
+      {newOpen && (
+        <NewComparisonDialog
+          onOpen={(paths) => void openDroppedPaths(paths)}
+          onClose={() => setNewOpen(false)}
+        />
       )}
       {prefsOpen && (
         <PreferencesDialog

@@ -46,7 +46,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | VC | Left-is-local and merge-file-order preferences | planned |
 | Image | Side-by-side image view, zoom/fit/pan | done |
 | Image | Pixel-level difference view | done (difference map with changed-pixel count and ratio; differing dimensions reported) |
-| Shell | New-comparison dialog, recent, preferences | partial (recent comparisons and a preferences modal for editor, comparison and folder options done; new-comparison dialog pending) |
+| Shell | New-comparison dialog, recent, preferences | done (New… dialog for two or three files/folders, recent comparisons, preferences for editor, comparison and folder options) |
 | Shell | Window state, theme, single instance | partial (single instance reuses the running window and opens each launch as a tab; window size/position persist; theme switching pending) |
 | Shell | Save-confirm, help, about | partial (in-app confirmations for window/tab close, revert and delete-to-trash; help/about pending) |
 | Shell | i18n en + zh-CN | planned |

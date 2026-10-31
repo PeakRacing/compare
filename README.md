@@ -11,7 +11,7 @@ built on a Rust engine with a Tauri 2 + React + CodeMirror 6 frontend.
 > recent comparisons, all-pane find, folder columns, per-pane overview maps,
 > drag-and-drop opening, `.meldcmp` comparison files and single-instance window
 > reuse are implemented, plus a headless CLI. Remaining parity gaps
-> (Bzr/Darcs/CVS adapters, new-comparison dialog, VC update/push) are tracked in
+> (Bzr/Darcs/CVS adapters, VC update/push, folder ISO/permission columns) are tracked in
 > [docs/parity.md](docs/parity.md).
 
 ## Why
