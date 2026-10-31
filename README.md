@@ -4,10 +4,11 @@ A fast, cross-platform visual diff and merge tool. CodeComparison is a
 clean-room reimplementation of [Meld](https://meldmerge.org/)'s feature set,
 built on a Rust engine with a Tauri 2 + React + CodeMirror 6 frontend.
 
-> Status: **M0 (foundation)**. The diff engine, encoding/EOL layer, headless
-> `ccmp diff` CLI and a first two-pane desktop view work. Folder comparison,
-> version control, three-way merge and packaging are in progress. See
-> [docs/parity.md](docs/parity.md).
+> Status: **v0.1 preview**. Two- and three-pane file comparison, recursive
+> folder comparison, Git status/diff/merge, image and archive comparison,
+> sync points, patch export, recent comparisons and a headless CLI are
+> implemented. Remaining parity gaps (tabs, preferences dialog, extra VCS and
+> archive helpers) are tracked in [docs/parity.md](docs/parity.md).
 
 ## Why
 
@@ -20,6 +21,9 @@ moves the expensive work (diffing, scanning, decoding, VCS) into Rust:
 - text normalised once into a line index; no per-line language-runtime objects,
 - viewport-only intra-line highlighting,
 - a native shell (WebView2 / WKWebView / WebKitGTK) instead of a Python runtime.
+
+Measured on a 100 000-line pair: 301 ms diff, 1.34 s cold launch to rendered
+result, 44 MB RSS, 14.2 MB executable. See [docs/perf.md](docs/perf.md).
 
 ## Requirements
 
@@ -35,22 +39,27 @@ cargo test
 # Headless diff
 cargo run -p ccmp-headless -- diff .\before.txt .\after.txt
 
+# Three-way merge (exit code 1 if conflicts remain)
+cargo run -p ccmp-headless -- merge base.txt local.txt remote.txt -o merged.txt
+
 # Desktop app (dev)
 cd apps/desktop
 npm install
 npm run tauri dev
 ```
 
-Production build: `cd apps/desktop && npm run tauri build`.
+Production build: `cd apps/desktop && npm run tauri build`. On Windows this
+writes a portable executable to `target/release/codecomparison.exe` and an
+NSIS installer to `target/release/bundle/nsis/` (3.65 MiB).
 
 ## Layout
 
 ```
-crates/ccmp-core      diff chunks, three-way combination, inline highlighting
+crates/ccmp-core      diff chunks, three-way combine/auto-merge, base merge, inline highlighting
 crates/ccmp-io        decoding, BOM/EOL detection, line index, atomic save
-crates/ccmp-fs        directory scanning, folder comparison, filters
-crates/ccmp-vc        Git / Mercurial / SVN / Bazaar / Darcs / CVS adapters
-crates/ccmp-archive   read-only zip/tar virtual filesystem
+crates/ccmp-fs        directory scanning, folder comparison, filters, copy/trash
+crates/ccmp-vc        Git adapter (other VCS planned)
+crates/ccmp-archive   read-only zip/tar(+gz/bz2/xz/zst) extraction
 crates/ccmp-config    settings, recent comparisons, comparison files
 crates/ccmp-headless  `ccmp` CLI
 apps/desktop          Tauri shell + React/CodeMirror 6 UI
@@ -60,10 +69,13 @@ apps/desktop          Tauri shell + React/CodeMirror 6 UI
 
 ```
 ccmp diff <left> <right> [--algorithm histogram|myers] [--json]
+ccmp merge <base> <local> <remote> [-o OUTPUT] [--style merge|diff3|zdiff3]
+           [--favor local|remote] [--json]
 ```
 
-The full Meld-compatible option set (`-L`, `-o`, `--auto-merge`,
-`--comparison-file`, `--diff`, `@blank`, ...) lands with the CLI milestone.
+The Meld-compatible GUI launch options (`-L`, `-o`, `--auto-merge`,
+`--comparison-file`, `--diff`, `@blank`, ...) are partially wired; see
+[docs/parity.md](docs/parity.md).
 
 ## License
 
