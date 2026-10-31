@@ -45,7 +45,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | VC | Conflict 3-pane merge with merge output | done (ours/merged/theirs, editable merged) |
 | VC | Left-is-local and merge-file-order preferences | planned |
 | Image | Side-by-side image view, zoom/fit/pan | done |
-| Shell | New-comparison dialog, recent, preferences | planned (M5) |
+| Shell | New-comparison dialog, recent, preferences | partial (recent comparisons done; preferences modal pending) |
 | Shell | Window state, theme, single instance | planned |
 | Shell | Save-confirm, help, about | planned |
 | Shell | i18n en + zh-CN | planned |
@@ -56,6 +56,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 Explicit non-goals for v1: GVFS remote URIs, writing inside archives, pixel
 diffing, patch application, GNOME pixel-identical layout, signed/notarised
 builds by default.
+
 
 
 

@@ -893,3 +893,14 @@ button.primary:hover:not(:disabled) {
   padding: 10px 14px;
   border-top: 1px solid #21262d;
 }
+
+.recent-select {
+  max-width: 240px;
+  background: #11151c;
+  color: #cbd5e1;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 12.5px;
+}

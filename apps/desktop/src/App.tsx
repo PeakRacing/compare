@@ -51,6 +51,39 @@ import {
 
 type PaneSide = "left" | "right" | "local" | "merged" | "remote";
 type Mode = "pair" | "triple" | "folder" | "vc" | "image";
+
+type RecentEntry = {
+  kind: "pair" | "triple" | "folder" | "vc" | "image";
+  paths: string[];
+  at: number;
+};
+
+const RECENT_KEY = "ccmp.recent";
+const RECENT_LIMIT = 10;
+
+function recentKey(entry: RecentEntry): string {
+  return `${entry.kind}:${entry.paths.join("|")}`;
+}
+
+function pathName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+}
+
+function recentLabel(entry: RecentEntry): string {
+  const names = entry.paths.map(pathName).join(" vs ");
+  return `${names} · ${entry.kind}`;
+}
+
+function loadRecent(): RecentEntry[] {
+  try {
+    const stored = window.localStorage.getItem(RECENT_KEY);
+    if (!stored) return [];
+    const parsed = JSON.parse(stored) as RecentEntry[];
+    return Array.isArray(parsed) ? parsed.slice(0, RECENT_LIMIT) : [];
+  } catch {
+    return [];
+  }
+}
 type ImagePair = { left: ImageInfo; right: ImageInfo; elapsed_ms: number };
 
 function isImagePath(path: string): boolean {
@@ -319,6 +352,7 @@ export default function App() {
   const [patch, setPatch] = useState<string | null>(null);
   const [patchReverse, setPatchReverse] = useState(false);
   const [patchBusy, setPatchBusy] = useState(false);
+  const [recent, setRecent] = useState<RecentEntry[]>(() => loadRecent());
   const textFiltersRef = useRef<string[]>([]);
   const syncPointsRef = useRef<SyncPoint[]>([]);
   const [elapsed, setElapsed] = useState<number | null>(null);
@@ -430,6 +464,54 @@ export default function App() {
     }
   }
 
+  function rememberRecent(kind: RecentEntry["kind"], paths: string[]) {
+    if (paths.length < 2 && kind !== "vc") return;
+    const entry: RecentEntry = { kind, paths, at: Date.now() };
+    setRecent((previous) => {
+      const next = [
+        entry,
+        ...previous.filter((item) => recentKey(item) !== recentKey(entry)),
+      ].slice(0, RECENT_LIMIT);
+      try {
+        window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+      } catch {
+        // Storage is best-effort.
+      }
+      return next;
+    });
+  }
+
+  function openRecent(key: string) {
+    if (key === "__clear__") {
+      setRecent([]);
+      try {
+        window.localStorage.removeItem(RECENT_KEY);
+      } catch {
+        // Ignore storage failures.
+      }
+      return;
+    }
+    const entry = recent.find((item) => recentKey(item) === key);
+    if (!entry) return;
+    if (entry.kind === "folder") {
+      void scanFolders(entry.paths, folderOptionsRef.current);
+    } else if (entry.kind === "vc") {
+      void openVc(entry.paths[0]);
+    } else if (entry.kind === "image") {
+      void openImages(entry.paths[0], entry.paths[1]);
+    } else if (entry.kind === "triple") {
+      setLocalPath(entry.paths[0]);
+      setMergedPath(entry.paths[1]);
+      setRemotePath(entry.paths[2]);
+      closeDocs();
+      void openTriple(entry.paths[0], entry.paths[1], entry.paths[2]);
+    } else {
+      setLeftPath(entry.paths[0]);
+      setRightPath(entry.paths[1]);
+      void openPaths(entry.paths[0], entry.paths[1]);
+    }
+  }
+
   function adoptPair(result: PairView) {
     versions.current = new Map([
       [result.left.docId, result.left.version],
@@ -468,6 +550,7 @@ export default function App() {
       setImages(result);
       setMode("image");
       setElapsed(result.elapsed_ms);
+      rememberRecent("image", [left, right]);
     } catch (err) {
       setError(String(err));
       setImages(null);
@@ -513,6 +596,7 @@ export default function App() {
         );
       }
       setElapsed(performance.now() - started);
+      rememberRecent("pair", [left, right]);
     } catch (err) {
       setError(String(err));
       setPair(null);
@@ -559,6 +643,7 @@ export default function App() {
         );
       }
       setElapsed(performance.now() - started);
+      rememberRecent("triple", [local, merged, remote]);
     } catch (err) {
       setError(String(err));
       setTriple(null);
@@ -608,6 +693,7 @@ export default function App() {
       setImages(null);
       setFolder(summary);
       setMode("folder");
+      rememberRecent("folder", paths);
     } catch (err) {
       setError(String(err));
     } finally {
@@ -662,6 +748,7 @@ export default function App() {
       setVcMessage("");
       setImages(null);
       setMode("vc");
+      rememberRecent("vc", [status.root]);
     } catch (err) {
       setError(String(err));
     } finally {
@@ -1652,6 +1739,22 @@ export default function App() {
           <span className="brand-mark">◧</span>
           <span>CodeComparison</span>
         </div>
+        <select
+          className="recent-select"
+          value=""
+          title="Recent comparisons"
+          onChange={(event) => openRecent(event.target.value)}
+        >
+          <option value="">Recent…</option>
+          {recent.map((entry) => (
+            <option key={recentKey(entry)} value={recentKey(entry)}>
+              {recentLabel(entry)}
+            </option>
+          ))}
+          {recent.length > 0 && (
+            <option value="__clear__">Clear recent</option>
+          )}
+        </select>
         {mode === "vc" ? (
           <>
             <button disabled={vcBusy} onClick={() => void openVc()}>
