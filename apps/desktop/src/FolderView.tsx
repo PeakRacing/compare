@@ -408,6 +408,15 @@ export function FolderView({
           </div>
         ))}
       </div>
+      <div className="folder-head folder-column-head">
+        {summary.roots.map((root, index) => (
+          <div className="folder-columns" key={`cols-${root}-${index}`}>
+            <span className="folder-column-name">Name</span>
+            <span className="folder-size">Size</span>
+            <span className="folder-mtime">Modified</span>
+          </div>
+        ))}
+      </div>
       <div
         className="folder-scroll"
         ref={scrollRef}
@@ -494,6 +503,11 @@ export function FolderView({
                           {!node.is_dir && (
                             <span className="folder-size">
                               {formatSize(entry.size)}
+                            </span>
+                          )}
+                          {!node.is_dir && (
+                            <span className="folder-mtime">
+                              {formatMtime(entry.mtime_ms)}
                             </span>
                           )}
                         </>

@@ -566,15 +566,60 @@ button.primary:hover:not(:disabled) {
 }
 
 .folder-name {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .folder-size {
+  flex: none;
+  width: 64px;
   margin-left: auto;
+  text-align: right;
   color: #5c6776;
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
+}
+
+.folder-mtime {
+  flex: none;
+  width: 122px;
+  text-align: right;
+  color: #5c6776;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.folder-column-head {
+  border-bottom: 1px solid rgba(31, 38, 48, 0.5);
+  background: #0d1219;
+}
+
+.folder-columns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 24px;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #5c6776;
+  border-right: 1px solid rgba(31, 38, 48, 0.5);
+}
+
+.folder-columns .folder-column-name {
+  flex: 1 1 auto;
+}
+
+.folder-columns .folder-size,
+.folder-columns .folder-mtime {
+  margin-left: 0;
+  width: 64px;
+}
+
+.folder-columns .folder-mtime {
+  width: 122px;
 }
 
 .folder-cell.state-same {

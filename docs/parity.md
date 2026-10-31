@@ -32,7 +32,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | Scroll lock + Meld-style vertical sync | done (chunk-mapped vertical + horizontal sync with echo lock) |
 | Folder | 2/3 recursive tree comparison | done (2/3 roots, lazy tree, open pair/triple on double-click) |
 | Folder | Same/Modified/New/Missing/Error + SameFiltered states | partial (all states except SameFiltered; populated by scanner) |
-| Folder | Columns: name/size/mtime/ISO/permissions | partial (name+size inline, mtime in tooltip; configurable columns pending) |
+| Folder | Columns: name/size/mtime/ISO/permissions | partial (name/size/modified columns with headers; ISO and permissions columns pending) |
 | Folder | Filename glob + state filters | done (comma-separated globs, state toggles) |
 | Folder | Ignore case, normalize encoding, shallow compare | partial (ignore-case/shallow UI done; normalize encoding pending) |
 | Folder | Ignore symlinks | done |
