@@ -1686,6 +1686,11 @@ export default function App() {
         syncPoints: [],
       });
       adoptPair(result);
+      setLeftPath(result.left.path);
+      setRightPath(result.right.path);
+      setLocalPath("");
+      setMergedPath("");
+      setRemotePath("");
       if (readonly) {
         await Promise.all([
           invoke("set_doc_readonly", { docId: result.left.docId, readonly: true }),
@@ -1733,6 +1738,11 @@ export default function App() {
         remote,
       });
       adoptTriple(result);
+      setLocalPath(result.local.path);
+      setMergedPath(result.merged.path);
+      setRemotePath(result.remote.path);
+      setLeftPath("");
+      setRightPath("");
       if (readonly) {
         await Promise.all([
           invoke("set_doc_readonly", { docId: result.local.docId, readonly: true }),
@@ -2588,6 +2598,50 @@ export default function App() {
     }
   }
 
+  async function saveComparison() {
+    const kind =
+      mode === "folder"
+        ? "Folder"
+        : mode === "triple"
+          ? "Merge"
+          : mode === "vc"
+            ? "Version control"
+            : "File";
+    const paths =
+      mode === "folder"
+        ? (folder?.roots ?? [])
+        : mode === "vc"
+          ? vc
+            ? [vc.root]
+            : []
+          : mode === "triple"
+            ? triple
+              ? [triple.local.path, triple.merged.path, triple.remote.path]
+              : []
+            : mode === "image"
+              ? images
+                ? [images.left.path, images.right.path]
+                : []
+              : pair
+                ? [pair.left.path, pair.right.path]
+                : [leftPath, rightPath].filter((path): path is string => Boolean(path));
+    if (paths.length === 0 || paths.some((path) => path.length === 0)) {
+      setNotice("Open a comparison before saving it");
+      return;
+    }
+    try {
+      const target = await save({
+        defaultPath: "comparison.meldcmp",
+        filters: [{ name: "Meld comparison", extensions: ["meldcmp"] }],
+      });
+      if (!target) return;
+      await invoke("write_comparison_file", { path: target, kind, paths });
+      setNotice(`Comparison saved to ${baseName(target)}`);
+    } catch (error) {
+      setError(String(error));
+    }
+  }
+
   async function copyActivePath() {
     const doc = docForSide(activeSide);
     if (!doc) return;
@@ -3239,6 +3293,7 @@ export default function App() {
           <span>CodeComparison</span>
         </div>
         <button onClick={() => setNewOpen(true)}>New…</button>
+        <button onClick={() => void saveComparison()}>Save cmp…</button>
         <select
           className="recent-select"
           value=""

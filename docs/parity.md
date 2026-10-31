@@ -50,7 +50,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | Shell | Window state, theme, single instance | partial (single instance reuses the running window and opens each launch as a tab; window size/position persist; theme switching pending) |
 | Shell | Save-confirm, help, about | partial (in-app confirmations for window/tab close, revert and delete-to-trash; help/about pending) |
 | Shell | i18n en + zh-CN | planned |
-| CLI | Meld-compatible options and `@blank` | partial (`-L`, `-o`, `--auto-merge`, `--diff` groups open as tabs, `@blank` and `.meldcmp` comparison files/`--comparison-file` load File/Folder/Version control/Merge comparisons) |
+| CLI | Meld-compatible options and `@blank` | partial (`-L`, `-o`, `--auto-merge`, `--diff` groups open as tabs, `@blank` and `.meldcmp` comparison files/`--comparison-file` load File/Folder/Version control/Merge comparisons; the current comparison can be exported with `Save cmp…`) |
 | CLI | Headless diff/merge (`ccmp diff`, `ccmp merge --style merge\|diff3\|zdiff3 --favor`) | done |
 | Packaging | Windows/macOS/Linux installers + portable | planned (M6) |
 

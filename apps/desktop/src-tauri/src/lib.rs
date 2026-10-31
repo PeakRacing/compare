@@ -1135,6 +1135,43 @@ fn parse_saved_comparison(text: &str) -> Result<SavedComparison, String> {
     })
 }
 
+fn path_to_file_uri(path: &str) -> String {
+    let normalized = path.replace('\\', "/");
+    let absolute = if normalized.starts_with('/') {
+        normalized
+    } else {
+        format!("/{normalized}")
+    };
+    let mut encoded = String::new();
+    for character in absolute.chars() {
+        if character.is_ascii_alphanumeric()
+            || matches!(character, '-' | '_' | '.' | '~' | '/' | ':')
+        {
+            encoded.push(character);
+        } else {
+            let mut buffer = [0u8; 4];
+            for byte in character.encode_utf8(&mut buffer).as_bytes() {
+                encoded.push_str(&format!("%{byte:02X}"));
+            }
+        }
+    }
+    format!("file://{encoded}")
+}
+
+#[tauri::command]
+fn write_comparison_file(path: String, kind: String, paths: Vec<String>) -> Result<(), String> {
+    if paths.is_empty() {
+        return Err("a comparison needs at least one path".to_owned());
+    }
+    let uris = paths
+        .iter()
+        .map(|path| path_to_file_uri(path))
+        .collect::<Vec<_>>()
+        .join(";");
+    let text = format!("[Comparison]\ntype = {kind}\nuris = {uris}\n");
+    std::fs::write(&path, text).map_err(|err| format!("cannot write {path}: {err}"))
+}
+
 #[tauri::command]
 fn read_comparison_file(path: String) -> Result<SavedComparison, String> {
     let text =
@@ -1448,6 +1485,7 @@ pub fn run() {
             image_diff,
             launch_spec,
             read_comparison_file,
+            write_comparison_file,
             paths_are_dirs
         ])
         .run(tauri::generate_context!())
@@ -1512,6 +1550,18 @@ mod tests {
             "[Comparison]\ntype = File\nuris = file:///C:/work/a%20b.txt;file:///C:/work/c.txt\n";
         let saved = parse_saved_comparison(text).expect("parse");
         assert_eq!(saved.kind, "File");
+        #[cfg(windows)]
+        assert_eq!(saved.paths, vec!["C:/work/a b.txt", "C:/work/c.txt"]);
+        #[cfg(not(windows))]
+        assert_eq!(saved.paths, vec!["/C:/work/a b.txt", "/C:/work/c.txt"]);
+    }
+
+    #[test]
+    fn writes_comparison_uris_that_parse_back() {
+        let uri = path_to_file_uri("C:\\work\\a b.txt");
+        assert_eq!(uri, "file:///C:/work/a%20b.txt");
+        let text = format!("[Comparison]\ntype = File\nuris = {uri};file:///C:/work/c.txt\n");
+        let saved = parse_saved_comparison(&text).expect("parse");
         #[cfg(windows)]
         assert_eq!(saved.paths, vec!["C:/work/a b.txt", "C:/work/c.txt"]);
         #[cfg(not(windows))]
