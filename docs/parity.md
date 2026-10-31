@@ -17,15 +17,15 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | Status bar encoding/EOL/line-col | partial (encoding/EOL/lines/dirty) |
 | File | Tabs, dirty markers, drag & drop | partial (dirty markers; tabs pending) |
 | File | Swap panes, push/pull changes, delete to trash | planned |
-| File | Copy/delete change above/below | planned |
-| File | Next/prev change, diff, conflict | planned |
-| File | Merge all left/right/all | planned |
+| File | Copy/delete change above/below | partial (copy/delete current change; above/below pending) |
+| File | Next/prev change, diff, conflict | partial (change navigation; diff/conflict pending M2) |
+| File | Merge all left/right/all | planned (M2) |
 | File | Sync points | planned |
-| File | Find/replace with regex/case/wrap, cross-pane | planned |
-| File | Go to line | planned |
+| File | Find/replace with regex/case/wrap, cross-pane | partial (per-pane CM6 panel; cross-pane pending) |
+| File | Go to line | done |
 | File | Format as patch (any pane pair) | planned |
 | File | Text filters, ignore blank lines | planned |
-| File | Syntax highlighting + color schemes + language override | partial (JS/TS) |
+| File | Syntax highlighting + color schemes + language override | partial (Python/JS/TS/JSON; language override pending) |
 | File | Line numbers, whitespace, wrap, font, indent, zoom | partial |
 | File | Overview map (chunkmap/filemap) | planned |
 | File | Scroll lock + Meld-style vertical sync | partial (ratio sync) |

@@ -13,6 +13,7 @@ import {
   type DecorationSet,
 } from "@codemirror/view";
 import { javascript } from "@codemirror/lang-javascript";
+import { python } from "@codemirror/lang-python";
 
 export type ChangeKind = "equal" | "insert" | "delete" | "replace" | "conflict";
 
@@ -175,12 +176,51 @@ const sharedTheme = EditorView.theme(
       backgroundColor: "rgba(219, 109, 40, 0.22)",
       boxShadow: "inset 2px 0 0 #db6d28",
     },
+    ".cm-panels": {
+      backgroundColor: "#0f141b",
+      color: "#d8dee9",
+    },
+    ".cm-panels.cm-panels-top": {
+      borderBottom: "1px solid #21262d",
+    },
+    ".cm-panel.cm-search": {
+      padding: "6px 8px",
+      fontFamily:
+        'ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace',
+      fontSize: "11.5px",
+    },
+    ".cm-panel.cm-search input, .cm-panel.cm-search button": {
+      backgroundColor: "#161b22",
+      color: "#d8dee9",
+      border: "1px solid #30363d",
+      borderRadius: "4px",
+      padding: "2px 6px",
+      fontSize: "11.5px",
+    },
+    ".cm-panel.cm-search button:hover": {
+      backgroundColor: "#21262d",
+    },
+    ".cm-panel.cm-search label": {
+      color: "#8b949e",
+      fontSize: "11px",
+    },
+    ".cm-searchMatch": {
+      backgroundColor: "rgba(210, 153, 34, 0.32)",
+      outline: "1px solid rgba(210, 153, 34, 0.5)",
+    },
+    ".cm-searchMatch.cm-searchMatch-selected": {
+      backgroundColor: "rgba(210, 153, 34, 0.55)",
+    },
+    ".cm-selectionBackground, ::selection": {
+      backgroundColor: "#264f78",
+    },
   },
   { dark: true },
 );
 
 function languageFor(path: string): Extension[] {
   const ext = path.toLowerCase().split(".").pop() ?? "";
+  if (ext === "py" || ext === "pyw") return [python()];
   if (["js", "jsx", "mjs", "cjs", "ts", "tsx", "json"].includes(ext)) {
     return [
       javascript({

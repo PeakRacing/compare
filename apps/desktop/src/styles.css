@@ -233,6 +233,53 @@ button.primary:hover:not(:disabled) {
   color: #5c6776;
 }
 
+.diffbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--border);
+  background: #0f141b;
+  flex: 0 0 auto;
+}
+
+.diffbar button {
+  padding: 2px 8px;
+  font-size: 11.5px;
+  border-radius: 4px;
+}
+
+.diffbar .change-count {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  margin-left: 4px;
+}
+
+.diffbar .diffbar-gap {
+  width: 10px;
+}
+
+.diffbar .active-side {
+  margin-left: auto;
+  color: #5c6776;
+  font-size: 11px;
+}
+
+.diffbar .goto-form {
+  display: flex;
+}
+
+.diffbar .goto-form input {
+  width: 68px;
+  background: #161b22;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 11.5px;
+}
+
 .pane-meta {
   color: var(--muted);
   font-size: 11px;

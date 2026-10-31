@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { EditorState } from "@codemirror/state";
+import { EditorState, type Text } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
+import {
+  openSearchPanel,
+  search,
+  searchKeymap,
+} from "@codemirror/search";
 import {
   defaultKeymap,
   history,
@@ -23,10 +28,23 @@ import {
 
 type Side = "left" | "right";
 
+function lineStartPos(doc: Text, line: number): number {
+  return line >= doc.lines ? doc.length : doc.line(line + 1).from;
+}
+
+function lineRangeText(doc: Text, start: number, end: number): string {
+  return doc.sliceString(lineStartPos(doc, start), lineStartPos(doc, end));
+}
+
 interface Resync {
   docId: number;
   token: number;
   text: string;
+}
+
+interface Cursor {
+  line: number;
+  column: number;
 }
 
 interface PaneProps {
@@ -36,16 +54,31 @@ interface PaneProps {
   resync: Resync | null;
   onReady(view: EditorView | null): void;
   onEdits(docId: number, edits: Edit[]): void;
+  onFocus(side: Side): void;
+  onCursor(side: Side, line: number, column: number): void;
 }
 
-function DiffPane({ doc, chunks, side, resync, onReady, onEdits }: PaneProps) {
+function DiffPane({
+  doc,
+  chunks,
+  side,
+  resync,
+  onReady,
+  onEdits,
+  onFocus,
+  onCursor,
+}: PaneProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const suppressEdits = useRef(false);
   const onEditsRef = useRef(onEdits);
   const onReadyRef = useRef(onReady);
+  const onFocusRef = useRef(onFocus);
+  const onCursorRef = useRef(onCursor);
   onEditsRef.current = onEdits;
   onReadyRef.current = onReady;
+  onFocusRef.current = onFocus;
+  onCursorRef.current = onCursor;
 
   useEffect(() => {
     if (!hostRef.current || !doc) return;
@@ -55,8 +88,20 @@ function DiffPane({ doc, chunks, side, resync, onReady, onEdits }: PaneProps) {
         extensions: [
           ...paneExtensions(doc.path, side, doc.readonly),
           history(),
-          keymap.of([...defaultKeymap, ...historyKeymap]),
+          search({ top: true }),
+          keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap]),
+          EditorView.domEventHandlers({
+            focus: () => {
+              onFocusRef.current(side);
+              return false;
+            },
+          }),
           EditorView.updateListener.of((update) => {
+            if (update.selectionSet) {
+              const head = update.state.selection.main.head;
+              const line = update.state.doc.lineAt(head);
+              onCursorRef.current(side, line.number, head - line.from + 1);
+            }
             if (!update.docChanged || suppressEdits.current) return;
             const edits: Edit[] = [];
             update.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
@@ -117,6 +162,10 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState<number | null>(null);
   const [resync, setResync] = useState<Resync | null>(null);
+  const [activeChange, setActiveChange] = useState(-1);
+  const [activeSide, setActiveSide] = useState<Side>("left");
+  const [cursors, setCursors] = useState<Partial<Record<Side, Cursor>>>({});
+  const [gotoValue, setGotoValue] = useState<string | null>(null);
   const leftView = useRef<EditorView | null>(null);
   const rightView = useRef<EditorView | null>(null);
   const syncing = useRef(false);
@@ -127,6 +176,9 @@ export default function App() {
   const diffSeq = useRef(0);
   const resyncToken = useRef(0);
   const saveAllRef = useRef<() => void>(() => {});
+  const changeActions = useRef({ next: () => {}, previous: () => {} });
+
+  const changes = pair ? pair.chunks.filter((chunk) => chunk.kind !== "equal") : [];
 
   useEffect(() => {
     pairRef.current = pair;
@@ -300,6 +352,7 @@ export default function App() {
       versions.current.set(docId, view.version);
       updateDoc(docId, view);
       setResync({ docId, token: ++resyncToken.current, text: view.text });
+      scheduleDiff();
     } catch (err) {
       setError(String(err));
     }
@@ -321,6 +374,137 @@ export default function App() {
     if (!leftPath || !rightPath) return;
     await openPaths(leftPath, rightPath);
   }
+
+  function scrollToChange(chunk: Chunk) {
+    const left = leftView.current;
+    const right = rightView.current;
+    if (left) {
+      left.dispatch({
+        effects: EditorView.scrollIntoView(
+          lineStartPos(left.state.doc, chunk.base_start),
+          { y: "center" },
+        ),
+      });
+    }
+    if (right) {
+      right.dispatch({
+        effects: EditorView.scrollIntoView(
+          lineStartPos(right.state.doc, chunk.target_start),
+          { y: "center" },
+        ),
+      });
+    }
+  }
+
+  function goToChange(delta: number) {
+    if (!changes.length) return;
+    const next =
+      activeChange < 0
+        ? delta > 0
+          ? 0
+          : changes.length - 1
+        : (activeChange + delta + changes.length) % changes.length;
+    setActiveChange(next);
+    scrollToChange(changes[next]);
+  }
+
+  function changeForAction(): { chunk: Chunk; index: number } | null {
+    if (!changes.length) return null;
+    const index = activeChange >= 0 ? activeChange : 0;
+    return { chunk: changes[index], index };
+  }
+
+  function copyChunk(direction: "leftToRight" | "rightToLeft") {
+    const selected = changeForAction();
+    if (!selected) return;
+    const { chunk } = selected;
+    const source =
+      direction === "leftToRight" ? leftView.current : rightView.current;
+    const target =
+      direction === "leftToRight" ? rightView.current : leftView.current;
+    if (!source || !target) return;
+    const [sourceStart, sourceEnd, targetStart, targetEnd] =
+      direction === "leftToRight"
+        ? [
+            chunk.base_start,
+            chunk.base_end,
+            chunk.target_start,
+            chunk.target_end,
+          ]
+        : [
+            chunk.target_start,
+            chunk.target_end,
+            chunk.base_start,
+            chunk.base_end,
+          ];
+    let text = lineRangeText(source.state.doc, sourceStart, sourceEnd);
+    const doc = target.state.doc;
+    const from = lineStartPos(doc, targetStart);
+    const to = lineStartPos(doc, targetEnd);
+    if (text && !text.endsWith("\n") && to < doc.length) text += "\n";
+    target.dispatch({
+      changes: { from, to, insert: text },
+      selection: { anchor: from + text.length },
+      scrollIntoView: true,
+    });
+    target.focus();
+    setActiveChange(-1);
+  }
+
+  function deleteChange() {
+    const selected = changeForAction();
+    if (!selected) return;
+    const { chunk } = selected;
+    const view = activeSide === "left" ? leftView.current : rightView.current;
+    if (!view) return;
+    const start = activeSide === "left" ? chunk.base_start : chunk.target_start;
+    const end = activeSide === "left" ? chunk.base_end : chunk.target_end;
+    if (start === end) return;
+    const doc = view.state.doc;
+    const from = lineStartPos(doc, start);
+    const to = lineStartPos(doc, end);
+    view.dispatch({ changes: { from, to, insert: "" }, selection: { anchor: from } });
+    view.focus();
+    setActiveChange(-1);
+  }
+
+  function activeEditor(): EditorView | null {
+    return activeSide === "left" ? leftView.current : rightView.current;
+  }
+
+  function findInActive() {
+    const view = activeEditor();
+    if (!view) return;
+    view.focus();
+    openSearchPanel(view);
+  }
+
+  function goToLine() {
+    const view = activeEditor();
+    if (!view) return;
+    const current = view.state.doc.lineAt(view.state.selection.main.head);
+    setGotoValue(String(current.number));
+  }
+
+  function jumpToLine() {
+    const view = activeEditor();
+    if (!view || gotoValue === null) return;
+    const number = Number.parseInt(gotoValue, 10);
+    setGotoValue(null);
+    if (!Number.isFinite(number)) return;
+    const line = Math.min(Math.max(number, 1), view.state.doc.lines);
+    const pos = view.state.doc.line(line).from;
+    view.dispatch({
+      selection: { anchor: pos },
+      effects: EditorView.scrollIntoView(pos, { y: "center" }),
+    });
+    view.focus();
+  }
+
+  changeActions.current = {
+    next: () => goToChange(1),
+    previous: () => goToChange(-1),
+  };
 
   useEffect(() => {
     if (leftPath && rightPath) void openPaths(leftPath, rightPath);
@@ -345,16 +529,46 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    setActiveChange(-1);
+    setCursors({});
+  }, [pair?.left.docId, pair?.right.docId]);
+
+  useEffect(() => {
+    setActiveChange((prev) =>
+      prev >= changes.length ? (changes.length ? 0 : -1) : prev,
+    );
+  }, [changes.length]);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       const mod = event.ctrlKey || event.metaKey;
       if (mod && event.key.toLowerCase() === "s") {
         event.preventDefault();
         saveAllRef.current();
+      } else if (event.altKey && event.key === "ArrowDown") {
+        event.preventDefault();
+        changeActions.current.next();
+      } else if (event.altKey && event.key === "ArrowUp") {
+        event.preventDefault();
+        changeActions.current.previous();
+      } else if (mod && !event.altKey && event.key.toLowerCase() === "d") {
+        event.preventDefault();
+        changeActions.current.next();
+      } else if (mod && !event.altKey && event.key.toLowerCase() === "e") {
+        event.preventDefault();
+        changeActions.current.previous();
+      } else if (mod && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        findInActive();
+      } else if (mod && event.key.toLowerCase() === "i") {
+        event.preventDefault();
+        goToLine();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [activeSide]);
 
   useEffect(() => {
     const a = leftView.current;
@@ -468,6 +682,80 @@ export default function App() {
         )}
       </header>
 
+      <div className="diffbar">
+        <button
+          disabled={!changes.length}
+          title="Previous change (Alt+Up / Ctrl+E)"
+          onClick={() => goToChange(-1)}
+        >
+          ◀ Prev
+        </button>
+        <button
+          disabled={!changes.length}
+          title="Next change (Alt+Down / Ctrl+D)"
+          onClick={() => goToChange(1)}
+        >
+          Next ▶
+        </button>
+        <span className="change-count">
+          {changes.length
+            ? activeChange >= 0
+              ? `${activeChange + 1} / ${changes.length} changes`
+              : `${changes.length} changes`
+            : "no changes"}
+        </span>
+        <span className="diffbar-gap" />
+        <button
+          disabled={!changes.length}
+          title="Copy this change to the right pane"
+          onClick={() => copyChunk("leftToRight")}
+        >
+          Copy →
+        </button>
+        <button
+          disabled={!changes.length}
+          title="Copy this change to the left pane"
+          onClick={() => copyChunk("rightToLeft")}
+        >
+          ← Copy
+        </button>
+        <button
+          disabled={!changes.length}
+          title={`Delete this change on the ${activeSide} pane`}
+          onClick={deleteChange}
+        >
+          Delete change
+        </button>
+        <span className="diffbar-gap" />
+        <button title="Find in active pane (Ctrl+F)" onClick={findInActive}>
+          Find…
+        </button>
+        <button title="Go to line in active pane (Ctrl+I)" onClick={goToLine}>
+          Line…
+        </button>
+        {gotoValue !== null && (
+          <form
+            className="goto-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              jumpToLine();
+            }}
+          >
+            <input
+              autoFocus
+              value={gotoValue}
+              inputMode="numeric"
+              placeholder="line"
+              onChange={(event) => setGotoValue(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setGotoValue(null);
+              }}
+            />
+          </form>
+        )}
+        <span className="active-side">active: {activeSide}</span>
+      </div>
+
       {error && (
         <div className="error" onClick={() => setError(null)}>
           {error}
@@ -483,6 +771,10 @@ export default function App() {
             side="left"
             resync={resync}
             onEdits={sendEdits}
+            onFocus={setActiveSide}
+            onCursor={(side, line, column) =>
+              setCursors((prev) => ({ ...prev, [side]: { line, column } }))
+            }
             onReady={(view) => {
               leftView.current = view;
             }}
@@ -496,6 +788,10 @@ export default function App() {
             side="right"
             resync={resync}
             onEdits={sendEdits}
+            onFocus={setActiveSide}
+            onCursor={(side, line, column) =>
+              setCursors((prev) => ({ ...prev, [side]: { line, column } }))
+            }
             onReady={(view) => {
               rightView.current = view;
             }}
@@ -518,12 +814,18 @@ export default function App() {
             {pair.left.name}: v{pair.left.version} · {pair.left.encoding} ·{" "}
             {pair.left.eol.toUpperCase()}
             {pair.left.dirty ? " · modified" : ""}
+            {cursors.left
+              ? ` · L${cursors.left.line}:${cursors.left.column}`
+              : ""}
           </span>
           <span className="status-sep">|</span>
           <span>
             {pair.right.name}: v{pair.right.version} · {pair.right.encoding} ·{" "}
             {pair.right.eol.toUpperCase()}
             {pair.right.dirty ? " · modified" : ""}
+            {cursors.right
+              ? ` · L${cursors.right.line}:${cursors.right.column}`
+              : ""}
           </span>
           <span className="status-right">
             {pair.chunks.length} chunks · diff {pair.elapsed_ms} ms
