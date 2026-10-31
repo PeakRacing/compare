@@ -96,6 +96,15 @@ export interface SyncPoint {
   target: number;
 }
 
+/** Character-level mark inside a changed line. */
+export interface CharMark {
+  from: number;
+  to: number;
+  kind: "insert" | "delete" | "replace";
+}
+
+export const setCharMarks = StateEffect.define<CharMark[]>();
+
 export interface DiffResult {
   chunks: Chunk[];
   added: number;
@@ -210,6 +219,50 @@ function makeHighlightField(): StateField<DecorationSet> {
   });
 }
 
+function charClass(kind: CharMark["kind"]): string {
+  switch (kind) {
+    case "insert":
+      return "ccmp-word-ins";
+    case "delete":
+      return "ccmp-word-del";
+    default:
+      return "ccmp-word-mod";
+  }
+}
+
+function buildCharDecorations(marks: CharMark[], doc: EditorState["doc"]): DecorationSet {
+  const builder = new RangeSetBuilder<Decoration>();
+  const sorted = marks
+    .filter((mark) => mark.to > mark.from)
+    .slice()
+    .sort((left, right) => left.from - right.from || left.to - right.to);
+  let previousTo = 0;
+  for (const mark of sorted) {
+    const from = Math.max(0, Math.min(mark.from, doc.length));
+    const to = Math.max(from, Math.min(mark.to, doc.length));
+    if (to <= from || from < previousTo) continue;
+    builder.add(from, to, Decoration.mark({ class: charClass(mark.kind) }));
+    previousTo = to;
+  }
+  return builder.finish();
+}
+
+function makeCharField(): StateField<DecorationSet> {
+  return StateField.define<DecorationSet>({
+    create: () => Decoration.none,
+    update(value, tr) {
+      let next = value.map(tr.changes);
+      for (const effect of tr.effects) {
+        if (effect.is(setCharMarks)) {
+          next = buildCharDecorations(effect.value, tr.state.doc);
+        }
+      }
+      return next;
+    },
+    provide: (field) => EditorView.decorations.from(field),
+  });
+}
+
 const sharedTheme = EditorView.theme(
   {
     "&": {
@@ -257,6 +310,18 @@ const sharedTheme = EditorView.theme(
     ".ccmp-line-sync": {
       backgroundColor: "rgba(56, 189, 248, 0.08)",
       boxShadow: "inset 2px 0 0 #38bdf8",
+    },
+    ".ccmp-word-ins": {
+      backgroundColor: "rgba(46, 160, 67, 0.55)",
+      borderRadius: "2px",
+    },
+    ".ccmp-word-del": {
+      backgroundColor: "rgba(248, 81, 73, 0.5)",
+      borderRadius: "2px",
+    },
+    ".ccmp-word-mod": {
+      backgroundColor: "rgba(210, 153, 34, 0.5)",
+      borderRadius: "2px",
     },
     ".cm-panels": {
       backgroundColor: "#0f141b",
@@ -369,5 +434,6 @@ export function paneExtensions(
     syntaxHighlighting(codeHighlightStyle),
     languageCompartment.of([]),
     makeHighlightField(),
+    makeCharField(),
   ];
 }

@@ -8,7 +8,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | 2-pane text comparison with live re-diff | done (180 ms debounce) |
 | File | 3-pane LOCAL / MERGED / REMOTE | done (view, conflict navigation, use local/remote, auto-merge, pull-all, resolve-all, save merged) |
 | File | Chunk model insert/delete/replace/conflict | done (2-way and 3-way) |
-| File | Intra-line highlighting | partial (prefix/suffix only) |
+| File | Intra-line highlighting | partial (word-level marks inside replace chunks in two-pane view; three-pane conflicts and a reusable core API pending) |
 | File | Save / save-as / save-all / revert | done |
 | File | Encoding + EOL detection and preservation | done (io layer) |
 | File | Atomic save with permission preservation | done (io layer) |
