@@ -102,6 +102,11 @@ export function FolderView({
   );
   const [loading, setLoading] = useState<number | null>(null);
   const [version, setVersion] = useState(0);
+  const [marked, setMarked] = useState<Map<number, FolderNode>>(() => new Map());
+  const [pendingDelete, setPendingDelete] = useState<{
+    node: FolderNode;
+    side: number;
+  } | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(600);
   const [busy, setBusy] = useState(false);
@@ -113,6 +118,7 @@ export function FolderView({
     setExpanded(new Set());
     setSelected(null);
     setSelectedSide(null);
+    setMarked(new Map());
     setVersion((value) => value + 1);
   }, [summary]);
 
@@ -228,22 +234,67 @@ export function FolderView({
     }
   }
 
-  async function deleteSelected() {
+  function requestDelete() {
     if (!selectedNode || busy) return;
     const side =
       selectedSide !== null && selectedNode.entries[selectedSide]
         ? selectedSide
         : presentSides[0];
     if (side === undefined) return;
-    const label = selectedSide === 0 ? "left" : "right";
-    if (!window.confirm(`Move ${selectedNode.name} to the trash (${label})?`)) {
-      return;
-    }
+    setPendingDelete({ node: selectedNode, side });
+  }
+
+  async function deleteSelected() {
+    if (!pendingDelete || busy) return;
+    const { node, side } = pendingDelete;
+    setPendingDelete(null);
     setBusy(true);
     try {
-      await invoke("folder_delete", { nodeId: selectedNode.id, side });
-      onNotice(`Moved ${selectedNode.name} to the trash`);
+      await invoke("folder_delete", { nodeId: node.id, side });
+      onNotice(`Moved ${node.name} to the trash`);
       await onRefresh();
+    } catch (error) {
+      onNotice(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function toggleMark(node: FolderNode) {
+    if (node.is_dir) return;
+    setMarked((previous) => {
+      const next = new Map(previous);
+      if (next.has(node.id)) next.delete(node.id);
+      else next.set(node.id, node);
+      return next;
+    });
+  }
+
+  async function compareMarked() {
+    const targets = [...marked.values()];
+    if (!targets.length) return;
+    setBusy(true);
+    let opened = 0;
+    try {
+      for (const node of targets) {
+        const nodeSides = node.entries
+          .map((entry, index) => (entry ? index : -1))
+          .filter((index) => index >= 0);
+        if (nodeSides.length < 2) {
+          onNotice(`${node.name} exists on only one side`);
+          continue;
+        }
+        const paths = await Promise.all(
+          nodeSides.map((side) =>
+            invoke<string>("folder_path", { nodeId: node.id, side }),
+          ),
+        );
+        onOpenPaths(paths);
+        opened += 1;
+        await new Promise((resolve) => setTimeout(resolve, 120));
+      }
+      if (opened > 0) onNotice(`Opened ${opened} comparison(s) for marked files`);
+      setMarked(new Map());
     } catch (error) {
       onNotice(String(error));
     } finally {
@@ -280,9 +331,23 @@ export function FolderView({
         <button
           type="button"
           disabled={!selectedNode || busy}
-          onClick={() => void deleteSelected()}
+          onClick={requestDelete}
         >
           Delete
+        </button>
+        <button
+          type="button"
+          disabled={marked.size === 0 || busy}
+          onClick={() => void compareMarked()}
+        >
+          Compare marked ({marked.size})
+        </button>
+        <button
+          type="button"
+          disabled={marked.size === 0}
+          onClick={() => setMarked(new Map())}
+        >
+          Clear marks
         </button>
         <span className="folder-filter-label">Show</span>
         {(["same", "modified", "new", "missing"] as RowState[]).map((state) => (
@@ -350,6 +415,23 @@ export function FolderView({
                           : `${node.path} (missing here)`
                       }
                     >
+                      {side === 0 ? (
+                        node.is_dir ? (
+                          <span className="folder-mark" />
+                        ) : (
+                          <button
+                            type="button"
+                            className={`folder-mark${marked.has(node.id) ? " on" : ""}`}
+                            title="Mark this file for comparison"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              toggleMark(node);
+                            }}
+                          >
+                            {marked.has(node.id) ? "☑" : "☐"}
+                          </button>
+                        )
+                      ) : null}
                       {entry ? (
                         <>
                           {node.is_dir ? (
@@ -395,6 +477,22 @@ export function FolderView({
           {summary.node_count} entries · {summary.elapsed_ms} ms
         </span>
       </div>
+      {pendingDelete && (
+        <div className="modal-backdrop">
+          <div className="close-prompt" role="dialog" aria-modal="true">
+            <h3>Delete file</h3>
+            <p>
+              Move <strong>{pendingDelete.node.name}</strong> to the trash?
+            </p>
+            <div className="close-actions">
+              <button onClick={() => setPendingDelete(null)}>Cancel</button>
+              <button className="danger" onClick={() => void deleteSelected()}>
+                Move to trash
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
