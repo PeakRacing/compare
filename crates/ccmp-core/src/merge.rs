@@ -1,74 +1,334 @@
 //! Three-way combination of two two-way diffs against a middle pane.
 //!
 //! GUI model (Meld compatible): panes are LOCAL, MERGED (middle, editable
-//! output), REMOTE. `combine(local_vs_merged, merged_vs_remote)` produces a
-//! conflict-aware chunk list over the middle pane.
+//! output), REMOTE. [`combine`] turns the two independent diffs into one
+//! conflict-aware chunk list whose ranges cover all three panes, so the view can
+//! decorate and navigate every pane with a single chunk sequence.
+//!
+//! Meld's `AutoMergeDiffer` additionally rewrites the middle pane on load. That
+//! is a separate, optional step (CLI `--auto-merge`); the chunk model here is
+//! purely descriptive.
+
+use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
 use crate::{ChangeKind, Diff};
 
-/// A chunk of the merged (middle) pane that has one or two change sources.
+/// A chunk of the three-way view with aligned ranges in all panes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MergeChunk {
     pub kind: ChangeKind,
-    /// Line range in the merged pane.
-    pub merged: std::ops::Range<u32>,
-    /// Corresponding range in LOCAL, when this chunk touches it.
-    pub local: Option<std::ops::Range<u32>>,
-    /// Corresponding range in REMOTE, when this chunk touches it.
-    pub remote: Option<std::ops::Range<u32>>,
+    /// Line range in the merged (middle) pane.
+    pub merged: Range<u32>,
+    /// Corresponding line range in LOCAL. Equal to `merged` when LOCAL is
+    /// untouched for this chunk.
+    pub local: Range<u32>,
+    /// Corresponding line range in REMOTE. Equal to `merged` when REMOTE is
+    /// untouched for this chunk.
+    pub remote: Range<u32>,
 }
 
-/// Combine the two diffs into a conflict-aware list over the merged pane.
-///
-/// M0 implementation: concatenate the change chunks from both sides, tagged by
-/// source, without the full Meld conflict heuristic. M2 replaces the body with
-/// the paper's interval-merge algorithm (and `AutoMergeDiffer` semantics).
-pub fn combine(local_vs_merged: &Diff, merged_vs_remote: &Diff) -> Vec<MergeChunk> {
-    let mut out = Vec::new();
-    for chunk in local_vs_merged.changes() {
-        out.push(MergeChunk {
-            kind: chunk.kind,
-            merged: chunk.target.clone(),
-            local: Some(chunk.base.clone()),
-            remote: None,
-        });
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    Local,
+    Remote,
+}
+
+#[derive(Clone, Debug)]
+struct Change {
+    side: Side,
+    merged: Range<u32>,
+    other: Range<u32>,
+}
+
+#[derive(Clone, Debug)]
+struct Group {
+    merged: Range<u32>,
+    local: bool,
+    remote: bool,
+    local_delta: i64,
+    remote_delta: i64,
+}
+
+fn collect(diff: &Diff, side: Side) -> Vec<Change> {
+    diff.changes()
+        .map(|chunk| Change {
+            side,
+            merged: chunk.base.clone(),
+            other: chunk.target.clone(),
+        })
+        .collect()
+}
+
+/// Whether two merged-pane ranges interact. Empty ranges (pure inserts) are
+/// points and only overlap a non-empty range strictly inside it, or another
+/// empty range at the same point.
+fn touches(a: &Range<u32>, b: &Range<u32>) -> bool {
+    match (a.is_empty(), b.is_empty()) {
+        (true, true) => a.start == b.start,
+        (true, false) => b.start < a.start && a.start < b.end,
+        (false, true) => a.start < b.start && b.start < a.end,
+        (false, false) => a.start < b.end && b.start < a.end,
     }
-    for chunk in merged_vs_remote.changes() {
-        out.push(MergeChunk {
-            kind: chunk.kind,
-            merged: chunk.target.clone(),
-            local: None,
-            remote: Some(chunk.base.clone()),
-        });
+}
+
+fn classify(merged_len: u32, side_len: u32) -> ChangeKind {
+    if merged_len == 0 {
+        ChangeKind::Insert
+    } else if side_len == 0 {
+        ChangeKind::Delete
+    } else {
+        ChangeKind::Replace
     }
-    out.sort_by_key(|c| (c.merged.start, c.merged.end));
-    out
 }
 
-/// Apply a merge chunk's source text into a merged document.
+/// Combine LOCAL-vs-MERGED and MERGED-vs-REMOTE diffs into aligned chunks.
 ///
-/// Returns the replacement `(range_in_merged, new_lines)` pairs, newest range
-/// first so callers can apply them without invalidating earlier offsets.
-pub fn apply_chunk(chunk: &MergeChunk, merged_lines: &mut Vec<String>) {
-    let _ = (chunk, merged_lines);
-    // Implemented in M2 together with conflict markers and source selection.
+/// `merged_lines`, `local_lines` and `remote_lines` are the pane line counts
+/// (`DiffSide::line_count`); they close out the trailing equal chunk.
+pub fn combine(
+    local_vs_merged: &Diff,
+    merged_vs_remote: &Diff,
+    merged_lines: u32,
+    local_lines: u32,
+    remote_lines: u32,
+) -> Vec<MergeChunk> {
+    let mut changes = collect(local_vs_merged, Side::Local);
+    changes.extend(collect(merged_vs_remote, Side::Remote));
+    changes.sort_by_key(|change| (change.merged.start, change.merged.end));
+
+    let mut groups: Vec<Group> = Vec::new();
+    for change in changes {
+        let delta = change.other.len() as i64 - change.merged.len() as i64;
+        let merge_into = groups
+            .last()
+            .is_some_and(|group| touches(&group.merged, &change.merged));
+        match groups.last_mut() {
+            Some(group) if merge_into => {
+                group.merged.start = group.merged.start.min(change.merged.start);
+                group.merged.end = group.merged.end.max(change.merged.end);
+                match change.side {
+                    Side::Local => {
+                        group.local = true;
+                        group.local_delta += delta;
+                    }
+                    Side::Remote => {
+                        group.remote = true;
+                        group.remote_delta += delta;
+                    }
+                }
+            }
+            _ => groups.push(Group {
+                merged: change.merged.clone(),
+                local: change.side == Side::Local,
+                remote: change.side == Side::Remote,
+                local_delta: if change.side == Side::Local { delta } else { 0 },
+                remote_delta: if change.side == Side::Remote {
+                    delta
+                } else {
+                    0
+                },
+            }),
+        }
+    }
+
+    let mut emitter = Emitter {
+        out: Vec::new(),
+        merged_pos: 0,
+        local_pos: 0,
+        remote_pos: 0,
+    };
+
+    for group in groups {
+        if emitter.merged_pos < group.merged.start {
+            let gap = group.merged.start - emitter.merged_pos;
+            let merged = emitter.merged_pos..group.merged.start;
+            emitter.push(ChangeKind::Equal, merged, gap, gap);
+        }
+        let merged_len = group.merged.end - group.merged.start;
+        let local_len = (merged_len as i64 + group.local_delta).max(0) as u32;
+        let remote_len = (merged_len as i64 + group.remote_delta).max(0) as u32;
+        let kind = match (group.local, group.remote) {
+            (true, true) => ChangeKind::Conflict,
+            (true, false) => classify(merged_len, local_len),
+            (false, true) => classify(merged_len, remote_len),
+            (false, false) => unreachable!("group without a change"),
+        };
+        let merged = group.merged.clone();
+        emitter.push(kind, merged, local_len, remote_len);
+    }
+
+    if emitter.merged_pos < merged_lines {
+        let merged = emitter.merged_pos..merged_lines;
+        let local_len = local_lines.saturating_sub(emitter.local_pos);
+        let remote_len = remote_lines.saturating_sub(emitter.remote_pos);
+        emitter.push(ChangeKind::Equal, merged, local_len, remote_len);
+    }
+
+    debug_assert_eq!(emitter.merged_pos, merged_lines);
+    debug_assert_eq!(emitter.local_pos, local_lines);
+    debug_assert_eq!(emitter.remote_pos, remote_lines);
+    emitter.out
 }
 
-/// Number of unresolved conflicts (M2).
-pub fn unresolved_count(_chunks: &[MergeChunk]) -> usize {
-    0
+struct Emitter {
+    out: Vec<MergeChunk>,
+    merged_pos: u32,
+    local_pos: u32,
+    remote_pos: u32,
+}
+
+impl Emitter {
+    fn push(&mut self, kind: ChangeKind, merged: Range<u32>, local_len: u32, remote_len: u32) {
+        let merged_end = merged.end;
+        let local = self.local_pos..self.local_pos + local_len;
+        let remote = self.remote_pos..self.remote_pos + remote_len;
+        self.out.push(MergeChunk {
+            kind,
+            merged,
+            local: local.clone(),
+            remote: remote.clone(),
+        });
+        self.merged_pos = merged_end;
+        self.local_pos = local.end;
+        self.remote_pos = remote.end;
+    }
+}
+
+/// Number of chunks that still need a user decision.
+pub fn unresolved_count(chunks: &[MergeChunk]) -> usize {
+    chunks
+        .iter()
+        .filter(|chunk| chunk.kind == ChangeKind::Conflict)
+        .count()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Chunk;
+    use crate::{Algorithm, DiffSide, diff_pair};
+
+    fn lines(text: &str) -> u32 {
+        DiffSide::new(text).line_count()
+    }
+
+    fn combined(merged: &str, local: &str, remote: &str) -> Vec<MergeChunk> {
+        let merged_side = DiffSide::new(merged);
+        let local_diff = diff_pair(&merged_side, &DiffSide::new(local), Algorithm::Histogram);
+        let remote_diff = diff_pair(&merged_side, &DiffSide::new(remote), Algorithm::Histogram);
+        let chunks = combine(
+            &local_diff,
+            &remote_diff,
+            lines(merged),
+            lines(local),
+            lines(remote),
+        );
+        // Ranges must tile every pane exactly once.
+        let mut m = 0;
+        let mut l = 0;
+        let mut r = 0;
+        for chunk in &chunks {
+            assert_eq!(chunk.merged.start, m);
+            assert_eq!(chunk.local.start, l);
+            assert_eq!(chunk.remote.start, r);
+            m = chunk.merged.end;
+            l = chunk.local.end;
+            r = chunk.remote.end;
+        }
+        assert_eq!(m, lines(merged));
+        assert_eq!(l, lines(local));
+        assert_eq!(r, lines(remote));
+        chunks
+    }
 
     #[test]
-    fn combine_is_empty_for_equal_diffs() {
-        let diff = Diff::new(vec![Chunk::new(ChangeKind::Equal, 0..1, 0..1)]);
-        assert!(combine(&diff, &diff).is_empty());
+    fn local_only_replace_produces_one_change() {
+        let chunks = combined("a\nb\nc\n", "a\nB\nc\n", "a\nb\nc\n");
+        assert_eq!(chunks.len(), 3);
+        assert_eq!(chunks[0].kind, ChangeKind::Equal);
+        assert_eq!(chunks[1].kind, ChangeKind::Replace);
+        assert_eq!(chunks[1].merged, 1..2);
+        assert_eq!(chunks[1].local, 1..2);
+        assert_eq!(chunks[1].remote, 1..2);
+        assert_eq!(chunks[2].kind, ChangeKind::Equal);
+        assert!(chunks[2].merged.end == 4);
+    }
+
+    #[test]
+    fn overlapping_edits_conflict() {
+        let chunks = combined("a\nb\nc\n", "a\nX\nc\n", "a\nY\nc\n");
+        let conflict = chunks
+            .iter()
+            .find(|chunk| chunk.kind == ChangeKind::Conflict)
+            .expect("conflict chunk");
+        assert_eq!(conflict.merged, 1..2);
+        assert_eq!(conflict.local, 1..2);
+        assert_eq!(conflict.remote, 1..2);
+        assert_eq!(unresolved_count(&chunks), 1);
+    }
+
+    #[test]
+    fn inserts_at_same_point_conflict() {
+        let chunks = combined("a\nb\n", "a\nX\nb\n", "a\nY\nb\n");
+        let conflict = chunks
+            .iter()
+            .find(|chunk| chunk.kind == ChangeKind::Conflict)
+            .expect("conflict chunk");
+        assert_eq!(conflict.merged, 1..1);
+        assert_eq!(conflict.local, 1..2);
+        assert_eq!(conflict.remote, 1..2);
+    }
+
+    #[test]
+    fn disjoint_edits_stay_separate() {
+        let merged = "a\nb\nc\nd\ne\n";
+        let chunks = combined(merged, "a\nB\nc\nd\ne\n", "a\nb\nc\nD\ne\n");
+        let changed: Vec<_> = chunks
+            .iter()
+            .filter(|chunk| chunk.kind != ChangeKind::Equal)
+            .collect();
+        assert_eq!(changed.len(), 2);
+        assert_eq!(changed[0].merged, 1..2);
+        assert_eq!(changed[1].merged, 3..4);
+    }
+
+    #[test]
+    fn local_delete_has_empty_local_range() {
+        let chunks = combined("a\nb\nc\n", "a\nc\n", "a\nb\nc\n");
+        let change = chunks
+            .iter()
+            .find(|chunk| chunk.kind == ChangeKind::Delete)
+            .expect("delete chunk");
+        assert_eq!(change.merged, 1..2);
+        assert_eq!(change.local, 1..1);
+        assert_eq!(change.remote, 1..2);
+    }
+
+    #[test]
+    fn conflict_side_range_includes_unchanged_lines() {
+        // LOCAL rewrites two lines; REMOTE rewrites only the first. The
+        // conflict still covers the full merged region on every side.
+        let chunks = combined("a\nb\nc\nd\n", "a\nB\nC\nd\n", "a\nX\nc\nd\n");
+        let conflict = chunks
+            .iter()
+            .find(|chunk| chunk.kind == ChangeKind::Conflict)
+            .expect("conflict chunk");
+        assert_eq!(conflict.merged, 1..3);
+        assert_eq!(conflict.local, 1..3);
+        assert_eq!(conflict.remote, 1..3);
+    }
+
+    #[test]
+    fn local_insertion_shifts_unchanged_remote_region() {
+        // LOCAL replaces one line with two, shifting later local line numbers.
+        // A following REMOTE-only change must still map monotonically.
+        let chunks = combined("a\nb\nc\nd\n", "a\nB1\nB2\nc\nd\n", "a\nb\nC\nd\n");
+        let remote = chunks
+            .iter()
+            .find(|chunk| chunk.kind != ChangeKind::Equal && chunk.merged == (2..3))
+            .expect("remote change");
+        assert_eq!(remote.merged, 2..3);
+        assert_eq!(remote.local, 3..4);
     }
 }

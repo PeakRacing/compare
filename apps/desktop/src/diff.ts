@@ -53,6 +53,35 @@ export interface PairView {
   elapsed_ms: number;
 }
 
+export interface MergeChunk {
+  kind: ChangeKind;
+  merged_start: number;
+  merged_end: number;
+  local_start: number;
+  local_end: number;
+  remote_start: number;
+  remote_end: number;
+}
+
+export interface TripleView {
+  local: DocView;
+  merged: DocView;
+  remote: DocView;
+  chunks: MergeChunk[];
+  elapsed_ms: number;
+}
+
+export interface TripleDiff {
+  chunks: MergeChunk[];
+  elapsed_ms: number;
+}
+
+export interface Highlight {
+  kind: ChangeKind;
+  start: number;
+  end: number;
+}
+
 export interface DiffResult {
   chunks: Chunk[];
   added: number;
@@ -73,17 +102,12 @@ export interface EditResult {
   applied: boolean;
 }
 
-export const setDiffChunks = StateEffect.define<Chunk[]>();
+export const setHighlights = StateEffect.define<Highlight[]>();
 
 export const editableCompartment = new Compartment();
 
-type Side = "left" | "right";
-
-function lineClass(chunk: Chunk, side: Side): string | null {
-  if (chunk.kind === "equal") return null;
-  if (side === "left" && chunk.kind === "insert") return null;
-  if (side === "right" && chunk.kind === "delete") return null;
-  switch (chunk.kind) {
+function lineClass(kind: ChangeKind): string | null {
+  switch (kind) {
     case "insert":
       return "ccmp-line-ins";
     case "delete":
@@ -98,17 +122,14 @@ function lineClass(chunk: Chunk, side: Side): string | null {
 }
 
 function buildDecorations(
-  chunks: Chunk[],
+  highlights: Highlight[],
   doc: EditorState["doc"],
-  side: Side,
 ): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
-  for (const chunk of chunks) {
-    const cls = lineClass(chunk, side);
+  for (const highlight of highlights) {
+    const cls = lineClass(highlight.kind);
     if (!cls) continue;
-    const start = side === "left" ? chunk.base_start : chunk.target_start;
-    const end = side === "left" ? chunk.base_end : chunk.target_end;
-    for (let line = start; line < end && line < doc.lines; line += 1) {
+    for (let line = highlight.start; line < highlight.end && line < doc.lines; line += 1) {
       const from = doc.line(line + 1).from;
       builder.add(from, from, Decoration.line({ class: cls }));
     }
@@ -116,14 +137,14 @@ function buildDecorations(
   return builder.finish();
 }
 
-function makeDiffField(side: Side): StateField<DecorationSet> {
+function makeHighlightField(): StateField<DecorationSet> {
   return StateField.define<DecorationSet>({
     create: () => Decoration.none,
     update(value, tr) {
       let next = value.map(tr.changes);
       for (const effect of tr.effects) {
-        if (effect.is(setDiffChunks)) {
-          next = buildDecorations(effect.value, tr.state.doc, side);
+        if (effect.is(setHighlights)) {
+          next = buildDecorations(effect.value, tr.state.doc);
         }
       }
       return next;
@@ -234,7 +255,6 @@ function languageFor(path: string): Extension[] {
 
 export function paneExtensions(
   path: string,
-  side: Side,
   readonly: boolean,
 ): Extension[] {
   return [
@@ -243,6 +263,6 @@ export function paneExtensions(
     EditorView.lineWrapping,
     sharedTheme,
     languageFor(path),
-    makeDiffField(side),
+    makeHighlightField(),
   ];
 }

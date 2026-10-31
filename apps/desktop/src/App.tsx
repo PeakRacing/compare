@@ -16,17 +16,25 @@ import {
 import {
   editableCompartment,
   paneExtensions,
-  setDiffChunks,
+  setHighlights,
   type Chunk,
   type DiffResult,
   type DocMeta,
   type DocView,
   type Edit,
   type EditResult,
+  type Highlight,
+  type MergeChunk,
   type PairView,
+  type TripleDiff,
+  type TripleView,
 } from "./diff";
 
-type Side = "left" | "right";
+type PaneSide = "left" | "right" | "local" | "merged" | "remote";
+type Mode = "pair" | "triple";
+
+const PAIR_SIDES: PaneSide[] = ["left", "right"];
+const TRIPLE_SIDES: PaneSide[] = ["local", "merged", "remote"];
 
 function lineStartPos(doc: Text, line: number): number {
   return line >= doc.lines ? doc.length : doc.line(line + 1).from;
@@ -34,6 +42,59 @@ function lineStartPos(doc: Text, line: number): number {
 
 function lineRangeText(doc: Text, start: number, end: number): string {
   return doc.sliceString(lineStartPos(doc, start), lineStartPos(doc, end));
+}
+
+function pairHighlights(chunks: Chunk[], side: "left" | "right"): Highlight[] {
+  const out: Highlight[] = [];
+  for (const chunk of chunks) {
+    if (chunk.kind === "equal") continue;
+    if (side === "left") {
+      if (chunk.kind === "insert") continue;
+      if (chunk.base_start < chunk.base_end) {
+        out.push({
+          kind: chunk.kind,
+          start: chunk.base_start,
+          end: chunk.base_end,
+        });
+      }
+    } else {
+      if (chunk.kind === "delete") continue;
+      if (chunk.target_start < chunk.target_end) {
+        out.push({
+          kind: chunk.kind,
+          start: chunk.target_start,
+          end: chunk.target_end,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+function tripleHighlights(
+  chunks: MergeChunk[],
+  side: "local" | "merged" | "remote",
+): Highlight[] {
+  const out: Highlight[] = [];
+  for (const chunk of chunks) {
+    if (chunk.kind === "equal") continue;
+    const [start, end] =
+      side === "local"
+        ? [chunk.local_start, chunk.local_end]
+        : side === "merged"
+          ? [chunk.merged_start, chunk.merged_end]
+          : [chunk.remote_start, chunk.remote_end];
+    if (start < end) out.push({ kind: chunk.kind, start, end });
+  }
+  return out;
+}
+
+function patchDoc(
+  doc: DocView,
+  docId: number,
+  patch: Partial<DocView>,
+): DocView {
+  return doc.docId === docId ? { ...doc, ...patch } : doc;
 }
 
 interface Resync {
@@ -49,18 +110,18 @@ interface Cursor {
 
 interface PaneProps {
   doc: DocView | null;
-  chunks: Chunk[];
-  side: Side;
+  highlights: Highlight[];
+  side: PaneSide;
   resync: Resync | null;
   onReady(view: EditorView | null): void;
   onEdits(docId: number, edits: Edit[]): void;
-  onFocus(side: Side): void;
-  onCursor(side: Side, line: number, column: number): void;
+  onFocus(side: PaneSide): void;
+  onCursor(side: PaneSide, line: number, column: number): void;
 }
 
 function DiffPane({
   doc,
-  chunks,
+  highlights,
   side,
   resync,
   onReady,
@@ -86,7 +147,7 @@ function DiffPane({
       state: EditorState.create({
         doc: doc.text,
         extensions: [
-          ...paneExtensions(doc.path, side, doc.readonly),
+          ...paneExtensions(doc.path, doc.readonly),
           history(),
           search({ top: true }),
           keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap]),
@@ -136,8 +197,8 @@ function DiffPane({
   }, [doc?.readonly]);
 
   useEffect(() => {
-    viewRef.current?.dispatch({ effects: setDiffChunks.of(chunks) });
-  }, [chunks]);
+    viewRef.current?.dispatch({ effects: setHighlights.of(highlights) });
+  }, [highlights]);
 
   useEffect(() => {
     if (!resync || !doc || resync.docId !== doc.docId) return;
@@ -154,22 +215,27 @@ function DiffPane({
 }
 
 export default function App() {
+  const [mode, setMode] = useState<Mode>("pair");
   const [leftPath, setLeftPath] = useState<string | null>(null);
   const [rightPath, setRightPath] = useState<string | null>(null);
+  const [localPath, setLocalPath] = useState<string | null>(null);
+  const [mergedPath, setMergedPath] = useState<string | null>(null);
+  const [remotePath, setRemotePath] = useState<string | null>(null);
   const [pair, setPair] = useState<PairView | null>(null);
+  const [triple, setTriple] = useState<TripleView | null>(null);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState<number | null>(null);
   const [resync, setResync] = useState<Resync | null>(null);
   const [activeChange, setActiveChange] = useState(-1);
-  const [activeSide, setActiveSide] = useState<Side>("left");
-  const [cursors, setCursors] = useState<Partial<Record<Side, Cursor>>>({});
+  const [activeSide, setActiveSide] = useState<PaneSide>("left");
+  const [cursors, setCursors] = useState<Partial<Record<PaneSide, Cursor>>>({});
   const [gotoValue, setGotoValue] = useState<string | null>(null);
-  const leftView = useRef<EditorView | null>(null);
-  const rightView = useRef<EditorView | null>(null);
+  const views = useRef<Partial<Record<PaneSide, EditorView | null>>>({});
   const syncing = useRef(false);
   const pairRef = useRef<PairView | null>(null);
+  const tripleRef = useRef<TripleView | null>(null);
   const versions = useRef(new Map<number, number>());
   const queues = useRef(new Map<number, Promise<void>>());
   const diffTimer = useRef<number | null>(null);
@@ -178,48 +244,80 @@ export default function App() {
   const saveAllRef = useRef<() => void>(() => {});
   const changeActions = useRef({ next: () => {}, previous: () => {} });
 
-  const changes = pair ? pair.chunks.filter((chunk) => chunk.kind !== "equal") : [];
+  const pairChanges = pair
+    ? pair.chunks.filter((chunk) => chunk.kind !== "equal")
+    : [];
+  const tripleChanges = triple
+    ? triple.chunks.filter((chunk) => chunk.kind !== "equal")
+    : [];
+  const changes: (Chunk | MergeChunk)[] =
+    mode === "triple" ? tripleChanges : pairChanges;
+  const conflictCount = tripleChanges.filter(
+    (chunk) => chunk.kind === "conflict",
+  ).length;
 
   useEffect(() => {
     pairRef.current = pair;
   }, [pair]);
 
+  useEffect(() => {
+    tripleRef.current = triple;
+  }, [triple]);
+
+  function docsList(): DocView[] {
+    const t = tripleRef.current;
+    if (t) return [t.local, t.merged, t.remote];
+    const p = pairRef.current;
+    if (p) return [p.left, p.right];
+    return [];
+  }
+
   function updateDoc(docId: number, patch: Partial<DocView>) {
-    setPair((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        left: prev.left.docId === docId ? { ...prev.left, ...patch } : prev.left,
-        right:
-          prev.right.docId === docId ? { ...prev.right, ...patch } : prev.right,
-      };
-    });
+    setPair((prev) =>
+      prev
+        ? {
+            ...prev,
+            left: patchDoc(prev.left, docId, patch),
+            right: patchDoc(prev.right, docId, patch),
+          }
+        : prev,
+    );
+    setTriple((prev) =>
+      prev
+        ? {
+            ...prev,
+            local: patchDoc(prev.local, docId, patch),
+            merged: patchDoc(prev.merged, docId, patch),
+            remote: patchDoc(prev.remote, docId, patch),
+          }
+        : prev,
+    );
   }
 
   function findDoc(docId: number): DocView | null {
-    const current = pairRef.current;
-    if (!current) return null;
-    if (current.left.docId === docId) return current.left;
-    if (current.right.docId === docId) return current.right;
-    return null;
+    return docsList().find((doc) => doc.docId === docId) ?? null;
   }
 
-  async function pick(side: Side) {
+  async function pick(target: PaneSide) {
     const selected = await open({ multiple: false, directory: false });
     if (typeof selected !== "string") return;
-    if (side === "left") setLeftPath(selected);
-    else setRightPath(selected);
+    if (target === "left") setLeftPath(selected);
+    else if (target === "right") setRightPath(selected);
+    else if (target === "local") setLocalPath(selected);
+    else if (target === "merged") setMergedPath(selected);
+    else setRemotePath(selected);
+  }
+
+  function closeDocs() {
+    for (const doc of docsList()) {
+      void invoke("close_doc", { docId: doc.docId }).catch(() => {});
+    }
   }
 
   async function openPaths(left: string, right: string) {
     setBusy(true);
     setError(null);
-    const previous = pairRef.current;
-    if (previous) {
-      for (const doc of [previous.left, previous.right]) {
-        void invoke("close_doc", { docId: doc.docId }).catch(() => {});
-      }
-    }
+    closeDocs();
     try {
       const started = performance.now();
       const result = await invoke<PairView>("open_pair", { left, right });
@@ -229,7 +327,9 @@ export default function App() {
       ]);
       queues.current.clear();
       setResync(null);
+      setTriple(null);
       setPair(result);
+      setMode("pair");
       setElapsed(performance.now() - started);
     } catch (err) {
       setError(String(err));
@@ -239,15 +339,68 @@ export default function App() {
     }
   }
 
+  async function openTriple(local: string, merged: string, remote: string) {
+    setBusy(true);
+    setError(null);
+    closeDocs();
+    try {
+      const started = performance.now();
+      const result = await invoke<TripleView>("open_triple", {
+        local,
+        merged,
+        remote,
+      });
+      versions.current = new Map([
+        [result.local.docId, result.local.version],
+        [result.merged.docId, result.merged.version],
+        [result.remote.docId, result.remote.version],
+      ]);
+      queues.current.clear();
+      setResync(null);
+      setPair(null);
+      setTriple(result);
+      setMode("triple");
+      setElapsed(performance.now() - started);
+    } catch (err) {
+      setError(String(err));
+      setTriple(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function scheduleDiff() {
     if (diffTimer.current !== null) window.clearTimeout(diffTimer.current);
     diffTimer.current = window.setTimeout(() => {
-      const current = pairRef.current;
-      if (!current) return;
+      const current = tripleRef.current;
+      if (current) {
+        const seq = ++diffSeq.current;
+        void invoke<TripleDiff>("diff_triple", {
+          localId: current.local.docId,
+          mergedId: current.merged.docId,
+          remoteId: current.remote.docId,
+        })
+          .then((result) => {
+            if (seq !== diffSeq.current) return;
+            setTriple((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    chunks: result.chunks,
+                    elapsed_ms: result.elapsed_ms,
+                  }
+                : prev,
+            );
+          })
+          .catch((err) => setError(String(err)));
+        return;
+      }
+      const currentPair = pairRef.current;
+      if (!currentPair) return;
       const seq = ++diffSeq.current;
       void invoke<DiffResult>("diff_docs", {
-        leftId: current.left.docId,
-        rightId: current.right.docId,
+        leftId: currentPair.left.docId,
+        rightId: currentPair.right.docId,
       })
         .then((result) => {
           if (seq !== diffSeq.current) return;
@@ -334,9 +487,7 @@ export default function App() {
   }
 
   async function saveAll() {
-    const current = pairRef.current;
-    if (!current) return;
-    for (const doc of [current.left, current.right]) {
+    for (const doc of docsList()) {
       if (doc.dirty) await saveDoc(doc.docId);
     }
   }
@@ -371,28 +522,33 @@ export default function App() {
   }
 
   async function compare() {
-    if (!leftPath || !rightPath) return;
-    await openPaths(leftPath, rightPath);
+    if (mode === "triple") {
+      if (!localPath || !mergedPath || !remotePath) return;
+      await openTriple(localPath, mergedPath, remotePath);
+    } else {
+      if (!leftPath || !rightPath) return;
+      await openPaths(leftPath, rightPath);
+    }
   }
 
-  function scrollToChange(chunk: Chunk) {
-    const left = leftView.current;
-    const right = rightView.current;
-    if (left) {
-      left.dispatch({
-        effects: EditorView.scrollIntoView(
-          lineStartPos(left.state.doc, chunk.base_start),
-          { y: "center" },
-        ),
-      });
-    }
-    if (right) {
-      right.dispatch({
-        effects: EditorView.scrollIntoView(
-          lineStartPos(right.state.doc, chunk.target_start),
-          { y: "center" },
-        ),
-      });
+  function scrollView(side: PaneSide, line: number) {
+    const view = views.current[side];
+    if (!view) return;
+    view.dispatch({
+      effects: EditorView.scrollIntoView(lineStartPos(view.state.doc, line), {
+        y: "center",
+      }),
+    });
+  }
+
+  function scrollToChange(chunk: Chunk | MergeChunk) {
+    if ("merged_start" in chunk) {
+      scrollView("local", chunk.local_start);
+      scrollView("merged", chunk.merged_start);
+      scrollView("remote", chunk.remote_start);
+    } else {
+      scrollView("left", chunk.base_start);
+      scrollView("right", chunk.target_start);
     }
   }
 
@@ -408,7 +564,7 @@ export default function App() {
     scrollToChange(changes[next]);
   }
 
-  function changeForAction(): { chunk: Chunk; index: number } | null {
+  function changeForAction(): { chunk: Chunk | MergeChunk; index: number } | null {
     if (!changes.length) return null;
     const index = activeChange >= 0 ? activeChange : 0;
     return { chunk: changes[index], index };
@@ -416,12 +572,16 @@ export default function App() {
 
   function copyChunk(direction: "leftToRight" | "rightToLeft") {
     const selected = changeForAction();
-    if (!selected) return;
+    if (!selected || "merged_start" in selected.chunk) return;
     const { chunk } = selected;
     const source =
-      direction === "leftToRight" ? leftView.current : rightView.current;
+      direction === "leftToRight"
+        ? views.current.left
+        : views.current.right;
     const target =
-      direction === "leftToRight" ? rightView.current : leftView.current;
+      direction === "leftToRight"
+        ? views.current.right
+        : views.current.left;
     if (!source || !target) return;
     const [sourceStart, sourceEnd, targetStart, targetEnd] =
       direction === "leftToRight"
@@ -451,11 +611,36 @@ export default function App() {
     setActiveChange(-1);
   }
 
+  function useSide(source: "local" | "remote") {
+    const selected = changeForAction();
+    if (!selected || !("merged_start" in selected.chunk)) return;
+    const chunk = selected.chunk;
+    const srcView = views.current[source];
+    const mergedView = views.current.merged;
+    if (!srcView || !mergedView) return;
+    const [sourceStart, sourceEnd] =
+      source === "local"
+        ? [chunk.local_start, chunk.local_end]
+        : [chunk.remote_start, chunk.remote_end];
+    let text = lineRangeText(srcView.state.doc, sourceStart, sourceEnd);
+    const doc = mergedView.state.doc;
+    const from = lineStartPos(doc, chunk.merged_start);
+    const to = lineStartPos(doc, chunk.merged_end);
+    if (text && !text.endsWith("\n") && to < doc.length) text += "\n";
+    mergedView.dispatch({
+      changes: { from, to, insert: text },
+      selection: { anchor: from + text.length },
+      scrollIntoView: true,
+    });
+    mergedView.focus();
+    setActiveChange(-1);
+  }
+
   function deleteChange() {
     const selected = changeForAction();
-    if (!selected) return;
+    if (!selected || "merged_start" in selected.chunk) return;
     const { chunk } = selected;
-    const view = activeSide === "left" ? leftView.current : rightView.current;
+    const view = views.current[activeSide];
     if (!view) return;
     const start = activeSide === "left" ? chunk.base_start : chunk.target_start;
     const end = activeSide === "left" ? chunk.base_end : chunk.target_end;
@@ -469,7 +654,7 @@ export default function App() {
   }
 
   function activeEditor(): EditorView | null {
-    return activeSide === "left" ? leftView.current : rightView.current;
+    return views.current[activeSide] ?? null;
   }
 
   function findInActive() {
@@ -507,7 +692,9 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (leftPath && rightPath) void openPaths(leftPath, rightPath);
+    if (mode === "pair" && leftPath && rightPath) {
+      void openPaths(leftPath, rightPath);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leftPath, rightPath]);
 
@@ -518,7 +705,12 @@ export default function App() {
       try {
         const paths = await invoke<string[]>("initial_paths");
         const files = paths.filter((path) => !path.startsWith("-"));
-        if (files.length >= 2) {
+        if (files.length >= 3) {
+          setLocalPath(files[0]);
+          setMergedPath(files[1]);
+          setRemotePath(files[2]);
+          void openTriple(files[0], files[1], files[2]);
+        } else if (files.length >= 2) {
           setLeftPath(files[0]);
           setRightPath(files[1]);
         }
@@ -531,7 +723,13 @@ export default function App() {
   useEffect(() => {
     setActiveChange(-1);
     setCursors({});
-  }, [pair?.left.docId, pair?.right.docId]);
+  }, [
+    pair?.left.docId,
+    pair?.right.docId,
+    triple?.local.docId,
+    triple?.merged.docId,
+    triple?.remote.docId,
+  ]);
 
   useEffect(() => {
     setActiveChange((prev) =>
@@ -571,40 +769,70 @@ export default function App() {
   }, [activeSide]);
 
   useEffect(() => {
-    const a = leftView.current;
-    const b = rightView.current;
-    if (!a || !b) return;
-    const sync = (from: EditorView, to: EditorView) => {
+    const sides = mode === "triple" ? TRIPLE_SIDES : PAIR_SIDES;
+    const active = sides
+      .map((side) => views.current[side])
+      .filter((view): view is EditorView => Boolean(view));
+    if (active.length < 2) return;
+    const sync = (from: EditorView) => {
       if (syncing.current) return;
       const fromMax = from.scrollDOM.scrollHeight - from.scrollDOM.clientHeight;
-      const toMax = to.scrollDOM.scrollHeight - to.scrollDOM.clientHeight;
-      if (fromMax <= 0 || toMax <= 0) return;
+      if (fromMax <= 0) return;
       syncing.current = true;
-      to.scrollDOM.scrollTop = (from.scrollDOM.scrollTop / fromMax) * toMax;
+      for (const to of active) {
+        if (to === from) continue;
+        const toMax = to.scrollDOM.scrollHeight - to.scrollDOM.clientHeight;
+        if (toMax > 0) {
+          to.scrollDOM.scrollTop = (from.scrollDOM.scrollTop / fromMax) * toMax;
+        }
+      }
       requestAnimationFrame(() => {
         syncing.current = false;
       });
     };
-    const onA = () => sync(a, b);
-    const onB = () => sync(b, a);
-    a.scrollDOM.addEventListener("scroll", onA, { passive: true });
-    b.scrollDOM.addEventListener("scroll", onB, { passive: true });
+    const listeners = active.map((view) => {
+      const listener = () => sync(view);
+      view.scrollDOM.addEventListener("scroll", listener, { passive: true });
+      return [view, listener] as const;
+    });
     return () => {
-      a.scrollDOM.removeEventListener("scroll", onA);
-      b.scrollDOM.removeEventListener("scroll", onB);
+      for (const [view, listener] of listeners) {
+        view.scrollDOM.removeEventListener("scroll", listener);
+      }
     };
-  }, [pair]);
+  }, [pair, triple, mode]);
 
   const leftDoc = pair?.left ?? null;
   const rightDoc = pair?.right ?? null;
-  const chunks = pair?.chunks ?? [];
-  const dirty = Boolean(pair && (pair.left.dirty || pair.right.dirty));
+  const localDoc = triple?.local ?? null;
+  const mergedDoc = triple?.merged ?? null;
+  const remoteDoc = triple?.remote ?? null;
+  const dirty = docsList().some((doc) => doc.dirty);
+  const leftHighlights = pair ? pairHighlights(pair.chunks, "left") : [];
+  const rightHighlights = pair ? pairHighlights(pair.chunks, "right") : [];
+  const localHighlights = triple
+    ? tripleHighlights(triple.chunks, "local")
+    : [];
+  const mergedHighlights = triple
+    ? tripleHighlights(triple.chunks, "merged")
+    : [];
+  const remoteHighlights = triple
+    ? tripleHighlights(triple.chunks, "remote")
+    : [];
 
-  function paneHeader(doc: DocView | null, side: Side, fallback: string | null) {
+  function sideLabel(side: PaneSide): string {
+    return side.charAt(0).toUpperCase() + side.slice(1);
+  }
+
+  function paneHeader(doc: DocView | null, side: PaneSide, fallback: string | null) {
     return (
       <div className="pane-head">
         <span className="pane-title" title={doc?.path ?? ""}>
-          {doc ? doc.name : fallback ? fallback.split(/[\\/]/).pop() : side === "left" ? "Left" : "Right"}
+          {doc
+            ? doc.name
+            : fallback
+              ? fallback.split(/[\\/]/).pop()
+              : sideLabel(side)}
           {doc?.dirty ? <span className="dirty-dot" title="Unsaved changes" /> : null}
         </span>
         {doc ? (
@@ -640,6 +868,55 @@ export default function App() {
     );
   }
 
+  function renderPane(
+    side: PaneSide,
+    doc: DocView | null,
+    fallback: string | null,
+    highlights: Highlight[],
+  ) {
+    return (
+      <section className="pane" key={side}>
+        {paneHeader(doc, side, fallback)}
+        {doc ? (
+          <DiffPane
+            doc={doc}
+            highlights={highlights}
+            side={side}
+            resync={resync}
+            onEdits={sendEdits}
+            onFocus={setActiveSide}
+            onCursor={(paneSide, line, column) =>
+              setCursors((prev) => ({
+                ...prev,
+                [paneSide]: { line, column },
+              }))
+            }
+            onReady={(view) => {
+              views.current[side] = view;
+            }}
+          />
+        ) : (
+          <div className="pane-empty">No file loaded</div>
+        )}
+      </section>
+    );
+  }
+
+  function picker(
+    side: PaneSide,
+    labelText: string,
+    value: string | null,
+  ) {
+    return (
+      <div className="file-picker" key={side}>
+        <button onClick={() => void pick(side)}>{labelText}</button>
+        <span className="path" title={value ?? ""}>
+          {value ? value.split(/[\\/]/).pop() : "no file"}
+        </span>
+      </div>
+    );
+  }
+
   return (
     <div className="app">
       <header className="toolbar">
@@ -647,21 +924,31 @@ export default function App() {
           <span className="brand-mark">◧</span>
           <span>CodeComparison</span>
         </div>
-        <div className="file-picker">
-          <button onClick={() => void pick("left")}>Open left…</button>
-          <span className="path" title={leftPath ?? ""}>
-            {leftPath ? leftPath.split(/[\\/]/).pop() : "no file"}
-          </span>
-        </div>
-        <div className="file-picker">
-          <button onClick={() => void pick("right")}>Open right…</button>
-          <span className="path" title={rightPath ?? ""}>
-            {rightPath ? rightPath.split(/[\\/]/).pop() : "no file"}
-          </span>
-        </div>
+        {mode === "triple" ? (
+          <>
+            {picker("local", "Local…", localPath)}
+            {picker("merged", "Merged…", mergedPath)}
+            {picker("remote", "Remote…", remotePath)}
+          </>
+        ) : (
+          <>
+            {picker("left", "Open left…", leftPath)}
+            {picker("right", "Open right…", rightPath)}
+          </>
+        )}
         <button
-          className="primary"
-          disabled={!leftPath || !rightPath || busy}
+          className={mode === "triple" ? "primary" : ""}
+          title="Toggle three-way comparison"
+          onClick={() => {
+            setMode((prev) => (prev === "triple" ? "pair" : "triple"));
+            setActiveChange(-1);
+          }}
+        >
+          3-way
+        </button>
+        <button
+          className={mode === "pair" ? "primary" : ""}
+          disabled={busy}
           onClick={() => void compare()}
         >
           {busy ? "Comparing…" : "Compare"}
@@ -673,11 +960,25 @@ export default function App() {
         >
           {saving ? "Saving…" : "Save all"}
         </button>
-        {pair && (
+        {(pair || triple) && (
           <div className="counts">
-            <span className="added">+{pair.added}</span>
-            <span className="removed">−{pair.removed}</span>
-            <span className="timing">{elapsed?.toFixed(0) ?? "—"} ms</span>
+            {mode === "triple" && triple ? (
+              <>
+                <span className={conflictCount ? "removed" : ""}>
+                  {conflictCount} conflicts
+                </span>
+                <span className="timing">{tripleChanges.length} changes</span>
+                <span className="timing">
+                  {elapsed?.toFixed(0) ?? "—"} ms
+                </span>
+              </>
+            ) : pair ? (
+              <>
+                <span className="added">+{pair.added}</span>
+                <span className="removed">−{pair.removed}</span>
+                <span className="timing">{elapsed?.toFixed(0) ?? "—"} ms</span>
+              </>
+            ) : null}
           </div>
         )}
       </header>
@@ -705,27 +1006,48 @@ export default function App() {
             : "no changes"}
         </span>
         <span className="diffbar-gap" />
-        <button
-          disabled={!changes.length}
-          title="Copy this change to the right pane"
-          onClick={() => copyChunk("leftToRight")}
-        >
-          Copy →
-        </button>
-        <button
-          disabled={!changes.length}
-          title="Copy this change to the left pane"
-          onClick={() => copyChunk("rightToLeft")}
-        >
-          ← Copy
-        </button>
-        <button
-          disabled={!changes.length}
-          title={`Delete this change on the ${activeSide} pane`}
-          onClick={deleteChange}
-        >
-          Delete change
-        </button>
+        {mode === "triple" ? (
+          <>
+            <button
+              disabled={!changes.length}
+              title="Take the local version for this chunk"
+              onClick={() => useSide("local")}
+            >
+              Use local ◀
+            </button>
+            <button
+              disabled={!changes.length}
+              title="Take the remote version for this chunk"
+              onClick={() => useSide("remote")}
+            >
+              Use remote ▶
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              disabled={!changes.length}
+              title="Copy this change to the right pane"
+              onClick={() => copyChunk("leftToRight")}
+            >
+              Copy →
+            </button>
+            <button
+              disabled={!changes.length}
+              title="Copy this change to the left pane"
+              onClick={() => copyChunk("rightToLeft")}
+            >
+              ← Copy
+            </button>
+            <button
+              disabled={!changes.length}
+              title={`Delete this change on the ${activeSide} pane`}
+              onClick={deleteChange}
+            >
+              Delete change
+            </button>
+          </>
+        )}
         <span className="diffbar-gap" />
         <button title="Find in active pane (Ctrl+F)" onClick={findInActive}>
           Find…
@@ -762,42 +1084,24 @@ export default function App() {
         </div>
       )}
 
-      <main className={`panes${pair ? "" : " empty"}`}>
-        <section className="pane">
-          {paneHeader(leftDoc, "left", leftPath)}
-          <DiffPane
-            doc={leftDoc}
-            chunks={chunks}
-            side="left"
-            resync={resync}
-            onEdits={sendEdits}
-            onFocus={setActiveSide}
-            onCursor={(side, line, column) =>
-              setCursors((prev) => ({ ...prev, [side]: { line, column } }))
-            }
-            onReady={(view) => {
-              leftView.current = view;
-            }}
-          />
-        </section>
-        <section className="pane">
-          {paneHeader(rightDoc, "right", rightPath)}
-          <DiffPane
-            doc={rightDoc}
-            chunks={chunks}
-            side="right"
-            resync={resync}
-            onEdits={sendEdits}
-            onFocus={setActiveSide}
-            onCursor={(side, line, column) =>
-              setCursors((prev) => ({ ...prev, [side]: { line, column } }))
-            }
-            onReady={(view) => {
-              rightView.current = view;
-            }}
-          />
-        </section>
-        {!pair && !busy && (
+      <main
+        className={`panes${mode === "triple" ? " triple" : ""}${
+          !pair && !triple ? " empty" : ""
+        }`}
+      >
+        {mode === "triple" ? (
+          <>
+            {renderPane("local", localDoc, localPath, localHighlights)}
+            {renderPane("merged", mergedDoc, mergedPath, mergedHighlights)}
+            {renderPane("remote", remoteDoc, remotePath, remoteHighlights)}
+          </>
+        ) : (
+          <>
+            {renderPane("left", leftDoc, leftPath, leftHighlights)}
+            {renderPane("right", rightDoc, rightPath, rightHighlights)}
+          </>
+        )}
+        {!pair && !triple && !busy && (
           <div className="welcome">
             <h1>Compare anything.</h1>
             <p>Pick a file on each side to start a live line-by-line comparison.</p>
@@ -808,7 +1112,27 @@ export default function App() {
         )}
       </main>
 
-      {pair && (
+      {triple && mode === "triple" ? (
+        <footer className="statusbar">
+          {[triple.local, triple.merged, triple.remote].map((doc, index) => {
+            const side = TRIPLE_SIDES[index];
+            const cursor = cursors[side];
+            return (
+              <span key={side}>
+                {index > 0 ? <span className="status-sep">| </span> : null}
+                {doc.name}: v{doc.version} · {doc.encoding} ·{" "}
+                {doc.eol.toUpperCase()}
+                {doc.dirty ? " · modified" : ""}
+                {cursor ? ` · L${cursor.line}:${cursor.column}` : ""}
+              </span>
+            );
+          })}
+          <span className="status-right">
+            {conflictCount} conflicts · {triple.chunks.length} chunks · diff{" "}
+            {triple.elapsed_ms} ms
+          </span>
+        </footer>
+      ) : pair ? (
         <footer className="statusbar">
           <span>
             {pair.left.name}: v{pair.left.version} · {pair.left.encoding} ·{" "}
@@ -831,7 +1155,7 @@ export default function App() {
             {pair.chunks.length} chunks · diff {pair.elapsed_ms} ms
           </span>
         </footer>
-      )}
+      ) : null}
     </div>
   );
 }

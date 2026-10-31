@@ -41,25 +41,51 @@ pub struct PairView {
     pub elapsed_ms: u64,
 }
 
+#[derive(Debug, Serialize)]
+pub struct MergeChunkView {
+    pub kind: &'static str,
+    pub merged_start: u32,
+    pub merged_end: u32,
+    pub local_start: u32,
+    pub local_end: u32,
+    pub remote_start: u32,
+    pub remote_end: u32,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TripleDiff {
+    pub chunks: Vec<MergeChunkView>,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TripleView {
+    pub local: DocView,
+    pub merged: DocView,
+    pub remote: DocView,
+    pub chunks: Vec<MergeChunkView>,
+    pub elapsed_ms: u64,
+}
+
+fn kind_name(kind: ccmp_core::ChangeKind) -> &'static str {
+    match kind {
+        ccmp_core::ChangeKind::Equal => "equal",
+        ccmp_core::ChangeKind::Insert => "insert",
+        ccmp_core::ChangeKind::Delete => "delete",
+        ccmp_core::ChangeKind::Replace => "replace",
+        ccmp_core::ChangeKind::Conflict => "conflict",
+    }
+}
+
 fn compute_diff(left: &str, right: &str) -> DiffResult {
     let started = Instant::now();
     let left_side = ccmp_core::DiffSide::new(left.to_owned());
     let right_side = ccmp_core::DiffSide::new(right.to_owned());
-    let diff = ccmp_core::diff_pair(
-        &left_side,
-        &right_side,
-        ccmp_core::Algorithm::Histogram,
-    );
+    let diff = ccmp_core::diff_pair(&left_side, &right_side, ccmp_core::Algorithm::Histogram);
     let chunks = diff
         .changes()
         .map(|chunk| ChunkView {
-            kind: match chunk.kind {
-                ccmp_core::ChangeKind::Equal => "equal",
-                ccmp_core::ChangeKind::Insert => "insert",
-                ccmp_core::ChangeKind::Delete => "delete",
-                ccmp_core::ChangeKind::Replace => "replace",
-                ccmp_core::ChangeKind::Conflict => "conflict",
-            },
+            kind: kind_name(chunk.kind),
             base_start: chunk.base.start,
             base_end: chunk.base.end,
             target_start: chunk.target.start,
@@ -70,6 +96,39 @@ fn compute_diff(left: &str, right: &str) -> DiffResult {
         chunks,
         added: diff.added,
         removed: diff.removed,
+        elapsed_ms: started.elapsed().as_millis() as u64,
+    }
+}
+
+fn compute_triple(local: &str, merged: &str, remote: &str) -> TripleDiff {
+    let started = Instant::now();
+    let local_side = ccmp_core::DiffSide::new(local.to_owned());
+    let merged_side = ccmp_core::DiffSide::new(merged.to_owned());
+    let remote_side = ccmp_core::DiffSide::new(remote.to_owned());
+    let local_diff =
+        ccmp_core::diff_pair(&merged_side, &local_side, ccmp_core::Algorithm::Histogram);
+    let remote_diff =
+        ccmp_core::diff_pair(&merged_side, &remote_side, ccmp_core::Algorithm::Histogram);
+    let chunks = ccmp_core::merge::combine(
+        &local_diff,
+        &remote_diff,
+        merged_side.line_count(),
+        local_side.line_count(),
+        remote_side.line_count(),
+    )
+    .into_iter()
+    .map(|chunk| MergeChunkView {
+        kind: kind_name(chunk.kind),
+        merged_start: chunk.merged.start,
+        merged_end: chunk.merged.end,
+        local_start: chunk.local.start,
+        local_end: chunk.local.end,
+        remote_start: chunk.remote.start,
+        remote_end: chunk.remote.end,
+    })
+    .collect();
+    TripleDiff {
+        chunks,
         elapsed_ms: started.elapsed().as_millis() as u64,
     }
 }
@@ -124,6 +183,49 @@ async fn diff_docs(
     .map_err(|err| format!("diff task failed: {err}"))?
 }
 
+/// Load three paths (LOCAL, MERGED, REMOTE) and combine both diffs.
+#[tauri::command]
+async fn open_triple(
+    state: State<'_, Arc<AppState>>,
+    local: String,
+    merged: String,
+    remote: String,
+) -> Result<TripleView, String> {
+    let state = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || {
+        let local_doc = register_file(&state, &local)?;
+        let merged_doc = register_file(&state, &merged)?;
+        let remote_doc = register_file(&state, &remote)?;
+        let triple = compute_triple(&local_doc.text, &merged_doc.text, &remote_doc.text);
+        Ok(TripleView {
+            local: local_doc,
+            merged: merged_doc,
+            remote: remote_doc,
+            chunks: triple.chunks,
+            elapsed_ms: triple.elapsed_ms,
+        })
+    })
+    .await
+    .map_err(|err| format!("diff task failed: {err}"))?
+}
+
+/// Recompute the three-way chunk list for already-open documents.
+#[tauri::command]
+async fn diff_triple(
+    state: State<'_, Arc<AppState>>,
+    local_id: u64,
+    merged_id: u64,
+    remote_id: u64,
+) -> Result<TripleDiff, String> {
+    let state = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (local, merged, remote) = state.texts_of3(local_id, merged_id, remote_id)?;
+        Ok(compute_triple(&local, &merged, &remote))
+    })
+    .await
+    .map_err(|err| format!("diff task failed: {err}"))?
+}
+
 /// Full text of a document, used to resynchronise a stale editor.
 #[tauri::command]
 fn doc_text(state: State<'_, Arc<AppState>>, doc_id: u64) -> Result<String, String> {
@@ -147,10 +249,7 @@ fn doc_meta(state: State<'_, Arc<AppState>>, doc_id: u64) -> Result<DocMeta, Str
 }
 
 #[tauri::command]
-async fn save_doc(
-    state: State<'_, Arc<AppState>>,
-    doc_id: u64,
-) -> Result<DocMeta, String> {
+async fn save_doc(state: State<'_, Arc<AppState>>, doc_id: u64) -> Result<DocMeta, String> {
     let state = Arc::clone(&state);
     tauri::async_runtime::spawn_blocking(move || state.with_doc(doc_id, |doc| doc.save()))
         .await
@@ -172,10 +271,7 @@ async fn save_doc_as(
 }
 
 #[tauri::command]
-async fn revert_doc(
-    state: State<'_, Arc<AppState>>,
-    doc_id: u64,
-) -> Result<DocView, String> {
+async fn revert_doc(state: State<'_, Arc<AppState>>, doc_id: u64) -> Result<DocView, String> {
     let state = Arc::clone(&state);
     tauri::async_runtime::spawn_blocking(move || state.with_doc(doc_id, |doc| doc.reload()))
         .await
@@ -217,6 +313,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_pair,
             diff_docs,
+            open_triple,
+            diff_triple,
             doc_text,
             apply_edits,
             doc_meta,

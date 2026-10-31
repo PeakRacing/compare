@@ -148,8 +148,21 @@ button.primary:hover:not(:disabled) {
   position: relative;
 }
 
+.panes.triple {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
 .panes.empty {
   grid-template-columns: 1fr;
+}
+
+.pane-empty {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #4d5866;
+  font-size: 12px;
 }
 
 .pane {

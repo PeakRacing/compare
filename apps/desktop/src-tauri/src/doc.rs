@@ -166,7 +166,7 @@ impl Document {
                 .map_err(|_| "edit end is not a character boundary".to_owned())?;
             converted.push((from, to, edit.insert.as_str()));
         }
-        converted.sort_by(|left, right| right.0.cmp(&left.0));
+        converted.sort_by_key(|right| std::cmp::Reverse(right.0));
         let mut last_from = usize::MAX;
         for &(from, to, _) in &converted {
             if to > last_from {
@@ -240,7 +240,8 @@ fn bom_label(bom: Bom) -> &'static str {
 pub struct AppState {
     docs: Mutex<HashMap<u64, Document>>,
     next_id: AtomicU64,
-}impl AppState {
+}
+impl AppState {
     pub fn new() -> Arc<Self> {
         Arc::new(Self::default())
     }
@@ -251,7 +252,10 @@ pub struct AppState {
 
     pub fn insert(&self, path: PathBuf, loaded: LoadedText) -> Result<u64, String> {
         let id = self.next_id();
-        let mut docs = self.docs.lock().map_err(|_| "document registry is poisoned")?;
+        let mut docs = self
+            .docs
+            .lock()
+            .map_err(|_| "document registry is poisoned")?;
         docs.insert(id, Document::from_loaded(id, path, loaded));
         Ok(id)
     }
@@ -261,7 +265,10 @@ pub struct AppState {
         doc_id: u64,
         f: impl FnOnce(&mut Document) -> Result<T, String>,
     ) -> Result<T, String> {
-        let mut docs = self.docs.lock().map_err(|_| "document registry is poisoned")?;
+        let mut docs = self
+            .docs
+            .lock()
+            .map_err(|_| "document registry is poisoned")?;
         let doc = docs
             .get_mut(&doc_id)
             .ok_or_else(|| format!("unknown document {doc_id}"))?;
@@ -277,7 +284,10 @@ pub struct AppState {
     }
 
     pub fn texts_of(&self, left: u64, right: u64) -> Result<(String, String), String> {
-        let docs = self.docs.lock().map_err(|_| "document registry is poisoned")?;
+        let docs = self
+            .docs
+            .lock()
+            .map_err(|_| "document registry is poisoned")?;
         let left_doc = docs
             .get(&left)
             .ok_or_else(|| format!("unknown document {left}"))?;
@@ -285,6 +295,24 @@ pub struct AppState {
             .get(&right)
             .ok_or_else(|| format!("unknown document {right}"))?;
         Ok((left_doc.text(), right_doc.text()))
+    }
+
+    pub fn texts_of3(
+        &self,
+        local: u64,
+        merged: u64,
+        remote: u64,
+    ) -> Result<(String, String, String), String> {
+        let docs = self
+            .docs
+            .lock()
+            .map_err(|_| "document registry is poisoned")?;
+        let get = |id: u64| {
+            docs.get(&id)
+                .map(Document::text)
+                .ok_or_else(|| format!("unknown document {id}"))
+        };
+        Ok((get(local)?, get(merged)?, get(remote)?))
     }
 
     pub fn remove(&self, doc_id: u64) {
@@ -400,11 +428,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sample.txt");
         std::fs::write(&path, b"fresh\n").unwrap();
-        let mut doc = Document::from_loaded(
-            1,
-            path,
-            loaded("stale\n", Eol::Lf, Bom::None),
-        );
+        let mut doc = Document::from_loaded(1, path, loaded("stale\n", Eol::Lf, Bom::None));
         let edit = TextEdit {
             from: 0,
             to: 5,

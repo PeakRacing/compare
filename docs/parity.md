@@ -6,8 +6,8 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | Area | Feature | Status |
 | --- | --- | --- |
 | File | 2-pane text comparison with live re-diff | done (180 ms debounce) |
-| File | 3-pane LOCAL / MERGED / REMOTE | planned (M2) |
-| File | Chunk model insert/delete/replace/conflict | done (2-way) |
+| File | 3-pane LOCAL / MERGED / REMOTE | partial (view, conflict navigation, use local/remote, save merged; auto-merge/merge-all pending) |
+| File | Chunk model insert/delete/replace/conflict | done (2-way and 3-way) |
 | File | Intra-line highlighting | partial (prefix/suffix only) |
 | File | Save / save-as / save-all / revert | done |
 | File | Encoding + EOL detection and preservation | done (io layer) |
