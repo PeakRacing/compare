@@ -1661,6 +1661,12 @@ export default function App() {
           0,
           Math.min(max, targetY - to.scrollDOM.clientHeight * SYNC_ANCHOR),
         );
+        const maxX =
+          to.scrollDOM.scrollWidth - to.scrollDOM.clientWidth;
+        to.scrollDOM.scrollLeft = Math.max(
+          0,
+          Math.min(maxX, from.scrollDOM.scrollLeft),
+        );
       }
     };
     const listeners = [...viewsBySide.values()].map((view) => {
