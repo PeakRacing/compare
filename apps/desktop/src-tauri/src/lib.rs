@@ -973,27 +973,85 @@ async fn vc_compare(
     .map_err(|err| format!("vc compare task failed: {err}"))?
 }
 
-/// Paths passed on the command line, used to open a comparison at startup.
+/// One comparison requested on the command line.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchComparison {
+    /// Paths to compare (one to three).
+    pub paths: Vec<String>,
+    /// Optional `-L` labels, positionally matching `paths`.
+    pub labels: Vec<String>,
+    /// Merge output path from `-o`/`--output`.
+    pub output: Option<String>,
+    /// Apply the auto-merge heuristic after opening.
+    pub auto_merge: bool,
+    /// Open every differing file automatically (`-a`).
+    pub auto_compare: bool,
+}
+
+/// Parsed desktop launch request.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchSpec {
+    /// Comparisons requested with positional arguments or `--diff`.
+    pub comparisons: Vec<LaunchComparison>,
+    /// `@blank` opens an empty comparison tab.
+    pub blank: bool,
+    /// `--comparison-file` target (not interpreted yet).
+    pub comparison_file: Option<String>,
+}
+
+fn flush_comparison(spec: &mut LaunchSpec, current: &mut LaunchComparison) {
+    if current.paths.is_empty() && current.output.is_none() && !current.auto_merge {
+        return;
+    }
+    spec.comparisons.push(std::mem::take(current));
+}
+
+/// Parse Meld-compatible launch arguments, skipping the flags `tauri dev`
+/// appends through cargo (`--no-default-features --color always --`).
+pub fn build_launch_spec<I>(args: I) -> LaunchSpec
+where
+    I: IntoIterator<Item = String>,
+{
+    let mut spec = LaunchSpec::default();
+    let mut current = LaunchComparison::default();
+    let mut iter = args.into_iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--color" => {
+                // `--color VALUE`; the value is never a comparison path.
+                iter.next();
+            }
+            "--no-default-features" | "always" | "--" => {}
+            "-L" | "--label" => {
+                if let Some(label) = iter.next() {
+                    current.labels.push(label);
+                }
+            }
+            "-o" | "--output" => current.output = iter.next(),
+            "-a" | "--auto-compare" => current.auto_compare = true,
+            "--auto-merge" => current.auto_merge = true,
+            "-n" | "--newtab" | "-u" | "--unified" => {}
+            "--comparison-file" => spec.comparison_file = iter.next(),
+            "--diff" => flush_comparison(&mut spec, &mut current),
+            "@blank" => spec.blank = true,
+            _ if arg.starts_with('-') => {}
+            _ => {
+                if current.paths.len() < 3 {
+                    current.paths.push(arg);
+                }
+            }
+        }
+    }
+    flush_comparison(&mut spec, &mut current);
+    spec
+}
+
+/// Command line request used to open the initial comparison(s).
 #[tauri::command]
-fn initial_paths() -> Vec<String> {
-    // `tauri dev` forwards our arguments through cargo, which appends its own
-    // flags (`--no-default-features --color always --`). Skip those so they do
-    // not look like an extra comparison path.
-    let mut skip_next = false;
-    std::env::args()
-        .skip(1)
-        .filter(|arg| {
-            if skip_next {
-                skip_next = false;
-                return false;
-            }
-            if arg == "--color" {
-                skip_next = true;
-                return false;
-            }
-            !arg.starts_with('-') && arg != "always"
-        })
-        .collect()
+fn launch_spec() -> LaunchSpec {
+    build_launch_spec(std::env::args().skip(1))
 }
 
 /// Desktop entry point.
@@ -1147,8 +1205,61 @@ pub fn run() {
             vc_commit,
             vc_compare,
             open_images,
-            initial_paths
+            launch_spec
         ])
         .run(tauri::generate_context!())
         .expect("error while running CodeComparison");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> LaunchSpec {
+        build_launch_spec(args.iter().map(|arg| arg.to_string()))
+    }
+
+    #[test]
+    fn parses_pair_with_labels_and_output() {
+        let spec = parse(&[
+            "-L",
+            "Left",
+            "a.txt",
+            "-L",
+            "Right",
+            "b.txt",
+            "-o",
+            "out.txt",
+            "--auto-merge",
+        ]);
+        assert_eq!(spec.comparisons.len(), 1);
+        let group = &spec.comparisons[0];
+        assert_eq!(group.paths, ["a.txt", "b.txt"]);
+        assert_eq!(group.labels, ["Left", "Right"]);
+        assert_eq!(group.output.as_deref(), Some("out.txt"));
+        assert!(group.auto_merge);
+    }
+
+    #[test]
+    fn splits_diff_groups() {
+        let spec = parse(&["--diff", "a", "b", "--diff", "c", "d", "e"]);
+        assert_eq!(spec.comparisons.len(), 2);
+        assert_eq!(spec.comparisons[0].paths, ["a", "b"]);
+        assert_eq!(spec.comparisons[1].paths, ["c", "d", "e"]);
+    }
+
+    #[test]
+    fn skips_cargo_artifacts() {
+        let spec = parse(&["a", "b", "--no-default-features", "--color", "always", "--"]);
+        assert_eq!(spec.comparisons.len(), 1);
+        assert_eq!(spec.comparisons[0].paths, ["a", "b"]);
+    }
+
+    #[test]
+    fn blank_and_comparison_file() {
+        let spec = parse(&["@blank", "--comparison-file", "one.meldcmp"]);
+        assert!(spec.blank);
+        assert_eq!(spec.comparison_file.as_deref(), Some("one.meldcmp"));
+        assert!(spec.comparisons.is_empty());
+    }
 }

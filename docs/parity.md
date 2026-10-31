@@ -49,8 +49,8 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | Shell | Window state, theme, single instance | planned |
 | Shell | Save-confirm, help, about | planned |
 | Shell | i18n en + zh-CN | planned |
-| CLI | Meld-compatible options and `@blank` | planned |
-| CLI | Headless diff/merge (`ccmp diff`, `ccmp merge --style merge\|diff3\|zdiff3 --favor`) | partial (Meld-compatible options pending) |
+| CLI | Meld-compatible options and `@blank` | partial (`-L`, `-o`, `--auto-merge`, `--diff` groups, `@blank` wired; `--comparison-file` parsed but not loaded; `--newtab` needs tabs) |
+| CLI | Headless diff/merge (`ccmp diff`, `ccmp merge --style merge\|diff3\|zdiff3 --favor`) | done |
 | Packaging | Windows/macOS/Linux installers + portable | planned (M6) |
 
 Explicit non-goals for v1: GVFS remote URIs, writing inside archives, pixel

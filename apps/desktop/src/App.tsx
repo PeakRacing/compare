@@ -27,6 +27,20 @@ type ScanOptions = {
   max_entries: number;
   excludes: string[];
 };
+
+type LaunchComparison = {
+  paths: string[];
+  labels: string[];
+  output: string | null;
+  autoMerge: boolean;
+  autoCompare: boolean;
+};
+
+type LaunchSpec = {
+  comparisons: LaunchComparison[];
+  blank: boolean;
+  comparisonFile: string | null;
+};
 import {
   defaultViewOptions,
   editableCompartment,
@@ -645,7 +659,7 @@ export default function App() {
     merged: string,
     remote: string,
     readonly = false,
-  ) {
+  ): Promise<TripleView | null> {
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -679,9 +693,11 @@ export default function App() {
       }
       setElapsed(performance.now() - started);
       rememberRecent("triple", [local, merged, remote]);
+      return result;
     } catch (err) {
       setError(String(err));
       setTriple(null);
+      return null;
     } finally {
       setBusy(false);
     }
@@ -1493,27 +1509,79 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leftPath, rightPath]);
 
-  // Files given on the command line open immediately (used by `tauri dev` and
-  // later by the public CLI/desktop integration).
+  // Command-line comparisons open immediately (Meld-compatible options are
+  // parsed by the Rust side; multiple `--diff` groups are queued for tabs).
   useEffect(() => {
     void (async () => {
       try {
-        const paths = await invoke<string[]>("initial_paths");
-        const files = paths.filter((path) => !path.startsWith("-"));
+        const spec = await invoke<LaunchSpec>("launch_spec");
+        const group = spec.comparisons[0];
+        const notes: string[] = [];
+        if (spec.comparisonFile) {
+          notes.push(
+            `comparison files are not loaded yet (${spec.comparisonFile})`,
+          );
+        }
+        if (spec.comparisons.length > 1) {
+          notes.push(
+            `${spec.comparisons.length - 1} more command-line comparison(s) need tabs`,
+          );
+        }
+        if (!group) {
+          if (notes.length) setNotice(notes.join("; "));
+          return;
+        }
+        const files = group.paths;
         if (files.length >= 3) {
           setLocalPath(files[0]);
           setMergedPath(files[1]);
           setRemotePath(files[2]);
-          try {
-            const summary = await invoke<FolderSummary>("folder_open", {
-              paths: [files[0], files[1], files[2]],
-              options: folderOptionsRef.current,
-            });
-            setError(null);
-            setFolder(summary);
-            setMode("folder");
-          } catch {
-            void openTriple(files[0], files[1], files[2]);
+          if (group.autoMerge) {
+            const triple = await openTriple(files[0], files[1], files[2]);
+            if (triple) {
+              if (group.labels.length >= 3) {
+                setPaneLabels({
+                  local: group.labels[0],
+                  merged: group.labels[1],
+                  remote: group.labels[2],
+                });
+              }
+              const merged = await invoke<{
+                doc: DocView;
+                unresolved: number;
+                applied: number;
+              }>("auto_merge", {
+                localId: triple.local.docId,
+                mergedId: triple.merged.docId,
+                remoteId: triple.remote.docId,
+              });
+              applyMergedView(
+                merged,
+                merged.unresolved
+                  ? `Auto-merged ${merged.applied} chunk(s); ${merged.unresolved} conflict(s) remain`
+                  : `Auto-merged ${merged.applied} chunk(s)`,
+              );
+              if (group.output) {
+                const meta = await invoke<DocMeta>("save_doc_as", {
+                  docId: merged.doc.docId,
+                  path: group.output,
+                });
+                updateDoc(meta.docId, meta);
+                notes.push(`merge written to ${group.output}`);
+              }
+            }
+          } else {
+            try {
+              const summary = await invoke<FolderSummary>("folder_open", {
+                paths: [files[0], files[1], files[2]],
+                options: folderOptionsRef.current,
+              });
+              setError(null);
+              setFolder(summary);
+              setMode("folder");
+            } catch {
+              void openTriple(files[0], files[1], files[2]);
+            }
           }
         } else if (files.length >= 2) {
           setLeftPath(files[0]);
@@ -1527,11 +1595,18 @@ export default function App() {
             setFolder(summary);
             setMode("folder");
           } catch {
-            void openPaths(files[0], files[1]);
+            await openPaths(files[0], files[1]);
+            if (group.labels.length >= 2) {
+              setPaneLabels({
+                left: group.labels[0],
+                right: group.labels[1],
+              });
+            }
           }
         } else if (files.length === 1) {
           void openVc(files[0]);
         }
+        if (notes.length) setNotice(notes.join("; "));
       } catch {
         // Not running inside the Tauri shell (e.g. a plain browser preview).
       }
