@@ -17,7 +17,7 @@ use ccmp_archive::extract as extract_archive;
 use ccmp_fs::{FolderCounts, FolderScan, Node, ScanOptions};
 use doc::{AppState, DocMeta, DocView, EditResult, TextEdit};
 use serde::Serialize;
-use tauri::State;
+use tauri::{Emitter, State};
 use tempfile::NamedTempFile;
 
 #[derive(Debug, Serialize)]
@@ -990,7 +990,7 @@ async fn vc_compare(
 }
 
 /// One comparison requested on the command line.
-#[derive(Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchComparison {
     /// Paths to compare (one to three).
@@ -1006,7 +1006,7 @@ pub struct LaunchComparison {
 }
 
 /// Parsed desktop launch request.
-#[derive(Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchSpec {
     /// Comparisons requested with positional arguments or `--diff`.
@@ -1274,6 +1274,10 @@ pub fn run() {
     tauri::Builder::default()
         .manage(AppState::new())
         .manage(FolderStore::default())
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            let spec = build_launch_spec(argv.into_iter().skip(1));
+            let _ = app.emit("launch-spec", spec);
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![

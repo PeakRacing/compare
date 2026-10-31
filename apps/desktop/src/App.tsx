@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
@@ -517,7 +518,31 @@ function PreferencesDialog({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="prefs-dialog" role="dialog" aria-label="Preferences">
+      <div
+        className="prefs-dialog"
+        role="dialog"
+        aria-label="Preferences"
+        onKeyDown={(event) => {
+          if (event.key !== "Tab") return;
+          const root = event.currentTarget;
+          const focusables = Array.from(
+            root.querySelectorAll<HTMLElement>(
+              'input:not([type="hidden"]), select, button',
+            ),
+          ).filter((element) => !element.hasAttribute("disabled"));
+          if (focusables.length === 0) return;
+          const index = focusables.indexOf(
+            document.activeElement as HTMLElement,
+          );
+          if (event.shiftKey && index <= 0) {
+            event.preventDefault();
+            focusables[focusables.length - 1].focus();
+          } else if (!event.shiftKey && index === focusables.length - 1) {
+            event.preventDefault();
+            focusables[0].focus();
+          }
+        }}
+      >
         <header className="patch-head">
           <strong>Preferences</strong>
           <button onClick={onClose}>Close</button>
@@ -2462,110 +2487,133 @@ export default function App() {
 
   // Command-line comparisons open immediately (Meld-compatible options are
   // parsed by the Rust side; multiple `--diff` groups are queued for tabs).
+  async function applyLaunchSpec(spec: LaunchSpec) {
+    const notes: string[] = [];
+    if (spec.comparisonFile) {
+      notes.push(`comparison files are not loaded yet (${spec.comparisonFile})`);
+    }
+    for (const group of spec.comparisons) {
+      const files = group.paths;
+      if (files.length >= 3) {
+        setLocalPath(files[0]);
+        setMergedPath(files[1]);
+        setRemotePath(files[2]);
+        if (group.autoMerge) {
+          const triple = await openTriple(files[0], files[1], files[2]);
+          if (triple) {
+            if (group.labels.length >= 3) {
+              setPaneLabels({
+                local: group.labels[0],
+                merged: group.labels[1],
+                remote: group.labels[2],
+              });
+            }
+            const merged = await invoke<{
+              doc: DocView;
+              unresolved: number;
+              applied: number;
+            }>("auto_merge", {
+              localId: triple.local.docId,
+              mergedId: triple.merged.docId,
+              remoteId: triple.remote.docId,
+            });
+            applyMergedView(
+              merged,
+              merged.unresolved
+                ? `Auto-merged ${merged.applied} chunk(s); ${merged.unresolved} conflict(s) remain`
+                : `Auto-merged ${merged.applied} chunk(s)`,
+            );
+            if (group.output) {
+              const meta = await invoke<DocMeta>("save_doc_as", {
+                docId: merged.doc.docId,
+                path: group.output,
+              });
+              updateDoc(meta.docId, meta);
+              notes.push(`merge written to ${group.output}`);
+            }
+          }
+        } else {
+          try {
+            const summary = await invoke<FolderSummary>("folder_open", {
+              paths: [files[0], files[1], files[2]],
+              options: folderOptionsRef.current,
+            });
+            setError(null);
+            setFolder(summary);
+            setMode("folder");
+          } catch {
+            const triple = await openTriple(files[0], files[1], files[2]);
+            if (triple && group.labels.length >= 3) {
+              setPaneLabels({
+                local: group.labels[0],
+                merged: group.labels[1],
+                remote: group.labels[2],
+              });
+            }
+          }
+        }
+      } else if (files.length >= 2) {
+        setLeftPath(files[0]);
+        setRightPath(files[1]);
+        try {
+          const summary = await invoke<FolderSummary>("folder_open", {
+            paths: [files[0], files[1]],
+            options: folderOptionsRef.current,
+          });
+          setError(null);
+          setFolder(summary);
+          setMode("folder");
+        } catch {
+          await openPaths(files[0], files[1]);
+          if (group.labels.length >= 2) {
+            setPaneLabels({
+              left: group.labels[0],
+              right: group.labels[1],
+            });
+          }
+        }
+      } else if (files.length === 1) {
+        await openVc(files[0]);
+      }
+      // Let React commit this comparison and refresh the view refs before
+      // the next group stashes it as a background tab.
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    }
+    if (notes.length) setNotice(notes.join("; "));
+  }
+
   useEffect(() => {
     if (launchHandled.current) return;
     launchHandled.current = true;
     void (async () => {
       try {
         const spec = await invoke<LaunchSpec>("launch_spec");
-        const notes: string[] = [];
-        if (spec.comparisonFile) {
-          notes.push(
-            `comparison files are not loaded yet (${spec.comparisonFile})`,
-          );
-        }
-        for (const group of spec.comparisons) {
-          const files = group.paths;
-          if (files.length >= 3) {
-            setLocalPath(files[0]);
-            setMergedPath(files[1]);
-            setRemotePath(files[2]);
-            if (group.autoMerge) {
-              const triple = await openTriple(files[0], files[1], files[2]);
-              if (triple) {
-                if (group.labels.length >= 3) {
-                  setPaneLabels({
-                    local: group.labels[0],
-                    merged: group.labels[1],
-                    remote: group.labels[2],
-                  });
-                }
-                const merged = await invoke<{
-                  doc: DocView;
-                  unresolved: number;
-                  applied: number;
-                }>("auto_merge", {
-                  localId: triple.local.docId,
-                  mergedId: triple.merged.docId,
-                  remoteId: triple.remote.docId,
-                });
-                applyMergedView(
-                  merged,
-                  merged.unresolved
-                    ? `Auto-merged ${merged.applied} chunk(s); ${merged.unresolved} conflict(s) remain`
-                    : `Auto-merged ${merged.applied} chunk(s)`,
-                );
-                if (group.output) {
-                  const meta = await invoke<DocMeta>("save_doc_as", {
-                    docId: merged.doc.docId,
-                    path: group.output,
-                  });
-                  updateDoc(meta.docId, meta);
-                  notes.push(`merge written to ${group.output}`);
-                }
-              }
-            } else {
-              try {
-                const summary = await invoke<FolderSummary>("folder_open", {
-                  paths: [files[0], files[1], files[2]],
-                  options: folderOptionsRef.current,
-                });
-                setError(null);
-                setFolder(summary);
-                setMode("folder");
-              } catch {
-                const triple = await openTriple(files[0], files[1], files[2]);
-                if (triple && group.labels.length >= 3) {
-                  setPaneLabels({
-                    local: group.labels[0],
-                    merged: group.labels[1],
-                    remote: group.labels[2],
-                  });
-                }
-              }
-            }
-          } else if (files.length >= 2) {
-            setLeftPath(files[0]);
-            setRightPath(files[1]);
-            try {
-              const summary = await invoke<FolderSummary>("folder_open", {
-                paths: [files[0], files[1]],
-                options: folderOptionsRef.current,
-              });
-              setError(null);
-              setFolder(summary);
-              setMode("folder");
-            } catch {
-              await openPaths(files[0], files[1]);
-              if (group.labels.length >= 2) {
-                setPaneLabels({
-                  left: group.labels[0],
-                  right: group.labels[1],
-                });
-              }
-            }
-          } else if (files.length === 1) {
-            await openVc(files[0]);
-          }
-          // Let React commit this comparison and refresh the view refs before
-          // the next group stashes it as a background tab.
-          await new Promise((resolve) => setTimeout(resolve, 80));
-        }
-        if (notes.length) setNotice(notes.join("; "));
+        await applyLaunchSpec(spec);
       } catch {
         // Not running inside the Tauri shell (e.g. a plain browser preview).
       }
     })();
+  }, []);
+
+  // A second launch (double-click, CLI, or `--diff`) reuses this window and
+  // opens the requested comparisons as extra tabs.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    void listen<LaunchSpec>("launch-spec", (event) => {
+      void applyLaunchSpec(event.payload);
+    })
+      .then((stop) => {
+        if (disposed) stop();
+        else unlisten = stop;
+      })
+      .catch(() => {
+        // Event API is unavailable outside the Tauri shell.
+      });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -2910,6 +2958,7 @@ export default function App() {
                 : "no repository"}
             </span>
             <button onClick={() => void backToFiles()}>Files</button>
+            <button onClick={() => setPrefsOpen(true)}>Prefs…</button>
           </>
         ) : mode === "folder" ? (
           <>
@@ -2977,6 +3026,7 @@ export default function App() {
                 : "no folders"}
             </span>
             <button onClick={() => void backToFiles()}>Files</button>
+            <button onClick={() => setPrefsOpen(true)}>Prefs…</button>
           </>
         ) : mode === "image" ? (
           <>
@@ -2990,6 +3040,7 @@ export default function App() {
             <button onClick={() => (vc ? setMode("vc") : void openVc())}>
               {vc ? "VC" : "VC…"}
             </button>
+            <button onClick={() => setPrefsOpen(true)}>Prefs…</button>
           </>
         ) : (
           <>

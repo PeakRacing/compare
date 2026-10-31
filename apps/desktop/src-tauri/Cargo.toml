@@ -30,5 +30,6 @@ similar.workspace = true
 tauri = { version = "2.12.5", features = [] }
 tauri-plugin-dialog = "2.8.4"
 tauri-plugin-clipboard-manager = "2"
+tauri-plugin-single-instance = "2"
 tempfile.workspace = true
 

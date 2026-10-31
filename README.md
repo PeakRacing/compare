@@ -7,9 +7,10 @@ built on a Rust engine with a Tauri 2 + React + CodeMirror 6 frontend.
 > Status: **v0.1 preview**. Two- and three-pane file comparison, recursive
 > folder comparison, Git status/diff/merge, image and archive comparison,
 > multi-tab navigation, preferences, syntax and intra-line highlighting, sync
-> points, patch export, recent comparisons and a headless CLI are implemented.
-> Remaining parity gaps (extra VCS and archive helpers, cross-pane find, folder
-> columns) are tracked in [docs/parity.md](docs/parity.md).
+> points, patch export, recent comparisons, all-pane find, folder columns and
+> single-instance window reuse are implemented, plus a headless CLI. Remaining
+> parity gaps (extra VCS and archive helpers, comparison-file import, overview
+> map) are tracked in [docs/parity.md](docs/parity.md).
 
 ## Why
 
@@ -24,7 +25,7 @@ moves the expensive work (diffing, scanning, decoding, VCS) into Rust:
 - a native shell (WebView2 / WKWebView / WebKitGTK) instead of a Python runtime.
 
 Measured on a 100 000-line pair: 301 ms diff, 1.34 s cold launch to rendered
-result, 44 MB RSS, 14.2 MB executable. See [docs/perf.md](docs/perf.md).
+result, 44 MB RSS, 15.0 MB executable. See [docs/perf.md](docs/perf.md).
 
 ## Requirements
 
@@ -51,7 +52,7 @@ npm run tauri dev
 
 Production build: `cd apps/desktop && npm run tauri build`. On Windows this
 writes a portable executable to `target/release/codecomparison.exe` and an
-NSIS installer to `target/release/bundle/nsis/` (4.06 MiB).
+NSIS installer to `target/release/bundle/nsis/` (4.14 MiB).
 
 ## Layout
 
