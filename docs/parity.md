@@ -6,7 +6,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | Area | Feature | Status |
 | --- | --- | --- |
 | File | 2-pane text comparison with live re-diff | done (180 ms debounce) |
-| File | 3-pane LOCAL / MERGED / REMOTE | partial (view, conflict navigation, use local/remote, auto-merge, save merged; merge-all pending) |
+| File | 3-pane LOCAL / MERGED / REMOTE | done (view, conflict navigation, use local/remote, auto-merge, pull-all, resolve-all, save merged) |
 | File | Chunk model insert/delete/replace/conflict | done (2-way and 3-way) |
 | File | Intra-line highlighting | partial (prefix/suffix only) |
 | File | Save / save-as / save-all / revert | done |
@@ -16,7 +16,8 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | Undo/redo | done (CM6 history; deltas mirrored to Rust) |
 | File | Status bar encoding/EOL/line-col | partial (encoding/EOL/lines/dirty) |
 | File | Tabs, dirty markers, drag & drop | partial (dirty markers; tabs pending) |
-| File | Swap panes, push/pull changes, delete to trash | planned |
+| File | Swap panes, push/pull changes, delete to trash | done (toolbar + Alt+\ / Alt+Left / Alt+Right / Alt+Delete) |
+| File | Open external / reveal folder, copy full path | partial (open file + reveal + copy path; open containing folder pending) |
 | File | Copy/delete change above/below | partial (copy/delete current change; above/below pending) |
 | File | Next/prev change, diff, conflict | done (change + conflict navigation; prev/next-diff shortcut pending) |
 | File | Merge all left/right/all | done (auto-merge, pull all, resolve all) |
@@ -26,7 +27,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | Format as patch (any pane pair) | planned |
 | File | Text filters, ignore blank lines | done (regex text filters + blank-line ignore) |
 | File | Syntax highlighting + color schemes + language override | partial (Python/JS/TS/JSON; language override pending) |
-| File | Line numbers, whitespace, wrap, font, indent, zoom | partial |
+| File | Line numbers, whitespace, wrap, font, indent, zoom | partial (numbers/whitespace/wrap/current line/font zoom done; indent settings pending) |
 | File | Overview map (chunkmap/filemap) | planned |
 | File | Scroll lock + Meld-style vertical sync | partial (ratio sync) |
 | Folder | 2/3 recursive tree comparison | done (2/3 roots, lazy tree, open pair/triple on double-click) |
@@ -55,4 +56,6 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 Explicit non-goals for v1: GVFS remote URIs, writing inside archives, pixel
 diffing, patch application, GNOME pixel-identical layout, signed/notarised
 builds by default.
+
+
 

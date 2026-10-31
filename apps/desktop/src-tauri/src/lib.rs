@@ -510,6 +510,108 @@ fn close_doc(state: State<'_, Arc<AppState>>, doc_id: u64) {
     state.remove(doc_id);
 }
 
+/// Exchange two documents (the two sides of a comparison).
+#[tauri::command]
+async fn swap_docs(
+    state: State<'_, Arc<AppState>>,
+    left_id: u64,
+    right_id: u64,
+    ignore_blank_lines: Option<bool>,
+    text_filters: Option<Vec<String>>,
+) -> Result<PairView, String> {
+    let state = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || {
+        state.swap(left_id, right_id)?;
+        let left = state.view(left_id)?;
+        let right = state.view(right_id)?;
+        let diff = compute_diff(
+            &left.text,
+            &right.text,
+            ignore_blank_lines.unwrap_or(false),
+            text_filters.as_deref().unwrap_or(&[]),
+        );
+        Ok(PairView {
+            left,
+            right,
+            chunks: diff.chunks,
+            added: diff.added,
+            removed: diff.removed,
+            elapsed_ms: diff.elapsed_ms,
+        })
+    })
+    .await
+    .map_err(|err| format!("swap task failed: {err}"))?
+}
+
+/// Move a document's backing file to the platform trash and forget the doc.
+#[tauri::command]
+async fn delete_doc(state: State<'_, Arc<AppState>>, doc_id: u64) -> Result<(), String> {
+    let path = state.path_of(doc_id)?;
+    let state = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || {
+        ccmp_fs::trash_path(&path).map_err(|err| err.to_string())
+    })
+    .await
+    .map_err(|err| format!("trash task failed: {err}"))??;
+    state.remove(doc_id);
+    Ok(())
+}
+
+/// Open a file or reveal it in the platform file manager.
+#[tauri::command]
+fn open_path(path: String, reveal: bool) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let mut command = std::process::Command::new("explorer");
+        if reveal {
+            command.arg(format!("/select,{path}"));
+        } else {
+            command.arg(&path);
+        }
+        command
+            .spawn()
+            .map(|_| ())
+            .map_err(|err| format!("cannot launch explorer: {err}"))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let target = if reveal {
+            std::path::Path::new(&path)
+                .parent()
+                .map(std::path::Path::to_path_buf)
+                .unwrap_or_else(|| PathBuf::from(&path))
+        } else {
+            PathBuf::from(&path)
+        };
+        let mut command = std::process::Command::new("open");
+        if reveal {
+            command.arg("-R").arg(&path);
+        } else {
+            command.arg(target);
+        }
+        command
+            .spawn()
+            .map(|_| ())
+            .map_err(|err| format!("cannot launch open: {err}"))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let target = if reveal {
+            std::path::Path::new(&path)
+                .parent()
+                .map(std::path::Path::to_path_buf)
+                .unwrap_or_else(|| PathBuf::from(&path))
+        } else {
+            PathBuf::from(&path)
+        };
+        std::process::Command::new("xdg-open")
+            .arg(target)
+            .spawn()
+            .map(|_| ())
+            .map_err(|err| format!("cannot launch xdg-open: {err}"))
+    }
+}
+
 /// Scan two or three folders and return the root rows.
 #[tauri::command]
 async fn folder_open(
@@ -972,6 +1074,9 @@ pub fn run() {
             revert_doc,
             set_doc_readonly,
             close_doc,
+            swap_docs,
+            delete_doc,
+            open_path,
             folder_open,
             folder_refresh,
             folder_children,

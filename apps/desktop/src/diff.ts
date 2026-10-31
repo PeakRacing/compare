@@ -9,6 +9,8 @@ import {
 import {
   Decoration,
   EditorView,
+  highlightActiveLine,
+  highlightWhitespace,
   lineNumbers,
   type DecorationSet,
 } from "@codemirror/view";
@@ -105,6 +107,37 @@ export interface EditResult {
 export const setHighlights = StateEffect.define<Highlight[]>();
 
 export const editableCompartment = new Compartment();
+
+export interface ViewOptions {
+  wrap: boolean;
+  lineNumbers: boolean;
+  activeLine: boolean;
+  whitespace: boolean;
+  fontSize: number;
+}
+
+export const defaultViewOptions: ViewOptions = {
+  wrap: false,
+  lineNumbers: true,
+  activeLine: false,
+  whitespace: false,
+  fontSize: 13,
+};
+
+export const viewOptionsCompartment = new Compartment();
+
+export function viewOptionExtensions(options: ViewOptions): Extension[] {
+  const extensions: Extension[] = [
+    EditorView.theme({
+      ".cm-scroller": { fontSize: `${options.fontSize}px` },
+    }),
+  ];
+  if (options.wrap) extensions.push(EditorView.lineWrapping);
+  if (options.lineNumbers) extensions.push(lineNumbers());
+  if (options.activeLine) extensions.push(highlightActiveLine());
+  if (options.whitespace) extensions.push(highlightWhitespace());
+  return extensions;
+}
 
 function lineClass(kind: ChangeKind): string | null {
   switch (kind) {
@@ -256,11 +289,11 @@ function languageFor(path: string): Extension[] {
 export function paneExtensions(
   path: string,
   readonly: boolean,
+  viewOptions: ViewOptions,
 ): Extension[] {
   return [
-    lineNumbers(),
+    viewOptionsCompartment.of(viewOptionExtensions(viewOptions)),
     editableCompartment.of(EditorView.editable.of(!readonly)),
-    EditorView.lineWrapping,
     sharedTheme,
     languageFor(path),
     makeHighlightField(),

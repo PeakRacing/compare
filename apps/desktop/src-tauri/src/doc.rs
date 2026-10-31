@@ -219,6 +219,13 @@ impl Document {
         Ok(self.meta())
     }
 
+    /// Exchange the contents and metadata of two documents, keeping their ids
+    /// stable so the UI panes can simply swap which document they display.
+    pub fn swap_with(&mut self, other: &mut Document) {
+        std::mem::swap(self, other);
+        std::mem::swap(&mut self.id, &mut other.id);
+    }
+
     pub fn reload(&mut self) -> Result<DocView, String> {
         let loaded = ccmp_io::load_file(&self.path).map_err(|err| err.to_string())?;
         if loaded.is_binary {
@@ -285,6 +292,27 @@ impl AppState {
             .get_mut(&doc_id)
             .ok_or_else(|| format!("unknown document {doc_id}"))?;
         f(doc)
+    }
+
+    pub fn swap(&self, left_id: u64, right_id: u64) -> Result<(), String> {
+        let mut docs = self
+            .docs
+            .lock()
+            .map_err(|_| "document registry is poisoned")?;
+        let mut left = docs
+            .remove(&left_id)
+            .ok_or_else(|| format!("unknown document {left_id}"))?;
+        let mut right = docs
+            .remove(&right_id)
+            .ok_or_else(|| format!("unknown document {right_id}"))?;
+        left.swap_with(&mut right);
+        docs.insert(left_id, left);
+        docs.insert(right_id, right);
+        Ok(())
+    }
+
+    pub fn path_of(&self, doc_id: u64) -> Result<PathBuf, String> {
+        self.with_doc(doc_id, |doc| Ok(doc.path.clone()))
     }
 
     pub fn view(&self, doc_id: u64) -> Result<DocView, String> {

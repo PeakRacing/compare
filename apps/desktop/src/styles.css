@@ -815,3 +815,20 @@ button.primary:hover:not(:disabled) {
     8px -8px,
     -8px 0;
 }
+
+.file-actions,
+.view-toggles {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.file-actions button,
+.view-toggles button {
+  padding: 3px 7px;
+  font-size: 11px;
+}
+.view-toggles button.active {
+  background: #1f6feb;
+  border-color: #1f6feb;
+  color: #fff;
+}

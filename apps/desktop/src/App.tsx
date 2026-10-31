@@ -26,9 +26,12 @@ type ScanOptions = {
   excludes: string[];
 };
 import {
+  defaultViewOptions,
   editableCompartment,
   paneExtensions,
   setHighlights,
+  viewOptionExtensions,
+  viewOptionsCompartment,
   type Chunk,
   type DiffResult,
   type DocMeta,
@@ -40,6 +43,7 @@ import {
   type PairView,
   type TripleDiff,
   type TripleView,
+  type ViewOptions,
 } from "./diff";
 
 type PaneSide = "left" | "right" | "local" | "merged" | "remote";
@@ -136,6 +140,7 @@ interface PaneProps {
   highlights: Highlight[];
   side: PaneSide;
   resync: Resync | null;
+  viewOptions: ViewOptions;
   onReady(view: EditorView | null): void;
   onEdits(docId: number, edits: Edit[]): void;
   onFocus(side: PaneSide): void;
@@ -147,6 +152,7 @@ function DiffPane({
   highlights,
   side,
   resync,
+  viewOptions,
   onReady,
   onEdits,
   onFocus,
@@ -159,10 +165,12 @@ function DiffPane({
   const onReadyRef = useRef(onReady);
   const onFocusRef = useRef(onFocus);
   const onCursorRef = useRef(onCursor);
+  const viewOptionsRef = useRef(viewOptions);
   onEditsRef.current = onEdits;
   onReadyRef.current = onReady;
   onFocusRef.current = onFocus;
   onCursorRef.current = onCursor;
+  viewOptionsRef.current = viewOptions;
 
   useEffect(() => {
     if (!hostRef.current || !doc) return;
@@ -170,7 +178,7 @@ function DiffPane({
       state: EditorState.create({
         doc: doc.text,
         extensions: [
-          ...paneExtensions(doc.path, doc.readonly),
+          ...paneExtensions(doc.path, doc.readonly, viewOptionsRef.current),
           history(),
           search({ top: true }),
           keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap]),
@@ -220,6 +228,14 @@ function DiffPane({
   }, [doc?.readonly]);
 
   useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: viewOptionsCompartment.reconfigure(
+        viewOptionExtensions(viewOptions),
+      ),
+    });
+  }, [viewOptions]);
+
+  useEffect(() => {
     viewRef.current?.dispatch({ effects: setHighlights.of(highlights) });
   }, [highlights]);
 
@@ -252,6 +268,17 @@ export default function App() {
   const [vcBusy, setVcBusy] = useState(false);
   const [vcMessage, setVcMessage] = useState("");
   const [images, setImages] = useState<ImagePair | null>(null);
+  const [viewOptions, setViewOptions] = useState<ViewOptions>(() => {
+    try {
+      const stored = window.localStorage.getItem("ccmp.viewOptions");
+      if (stored) {
+        return { ...defaultViewOptions, ...JSON.parse(stored) } as ViewOptions;
+      }
+    } catch {
+      // Ignore malformed stored preferences.
+    }
+    return defaultViewOptions;
+  });
   const [paneLabels, setPaneLabels] = useState<
     Partial<Record<PaneSide, string>>
   >({});
@@ -290,7 +317,26 @@ export default function App() {
   const resyncToken = useRef(0);
   const saveAllRef = useRef<() => void>(() => {});
   const autoMergeRef = useRef<() => void>(() => {});
+  const swapRef = useRef<() => void>(() => {});
+  const pushRef = useRef<(from: "left" | "right") => void>(() => {});
+  const deleteRef = useRef<() => void>(() => {});
   const changeActions = useRef({ next: () => {}, previous: () => {} });
+
+  swapRef.current = () => void swapFiles();
+  pushRef.current = (from) => void pushFile(from);
+  deleteRef.current = () => void deleteActiveFile();
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("ccmp.viewOptions", JSON.stringify(viewOptions));
+    } catch {
+      // Persistence is best-effort.
+    }
+  }, [viewOptions]);
+
+  function updateViewOptions(patch: Partial<ViewOptions>) {
+    setViewOptions((prev) => ({ ...prev, ...patch }));
+  }
 
   const pairChanges = pair
     ? pair.chunks.filter((chunk) => chunk.kind !== "equal")
@@ -1065,6 +1111,92 @@ export default function App() {
     return views.current[activeSide] ?? null;
   }
 
+  function docForSide(side: PaneSide): DocView | null {
+    const currentPair = pairRef.current;
+    const currentTriple = tripleRef.current;
+    if (side === "left") return currentPair?.left ?? null;
+    if (side === "right") return currentPair?.right ?? null;
+    if (side === "local") return currentTriple?.local ?? null;
+    if (side === "merged") return currentTriple?.merged ?? null;
+    if (side === "remote") return currentTriple?.remote ?? null;
+    return null;
+  }
+
+  async function swapFiles() {
+    const current = pairRef.current;
+    if (!current) return;
+    try {
+      const next = await invoke<PairView>("swap_docs", {
+        leftId: current.left.docId,
+        rightId: current.right.docId,
+        ignoreBlankLines: ignoreBlankRef.current,
+        textFilters: textFiltersRef.current,
+      });
+      adoptPair(next);
+      setNotice("Swapped panes");
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function pushFile(from: "left" | "right") {
+    const current = pairRef.current;
+    if (!current) return;
+    const source = from === "left" ? current.left : current.right;
+    const target = from === "left" ? current.right : current.left;
+    const targetSide = from === "left" ? "right" : "left";
+    const view = views.current[targetSide];
+    if (!view) return;
+    try {
+      const text = await invoke<string>("doc_text", { docId: source.docId });
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: text },
+        selection: { anchor: 0 },
+      });
+      view.focus();
+      setNotice(`Copied ${source.name} over ${target.name}`);
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function deleteActiveFile() {
+    const doc = docForSide(activeSide);
+    if (!doc) return;
+    if (!window.confirm(`Move "${doc.path}" to the trash?`)) return;
+    try {
+      await invoke("delete_doc", { docId: doc.docId });
+      closeDocs();
+      setPair(null);
+      setTriple(null);
+      setMode("pair");
+      setNotice(`Moved ${doc.name} to the trash`);
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function openActiveFile(reveal: boolean) {
+    const doc = docForSide(activeSide);
+    if (!doc) return;
+    try {
+      await invoke("open_path", { path: doc.path, reveal });
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function copyActivePath() {
+    const doc = docForSide(activeSide);
+    if (!doc) return;
+    try {
+      await navigator.clipboard.writeText(doc.path);
+      setNotice("Copied path");
+    } catch {
+      setNotice(doc.path);
+    }
+  }
+
   function findInActive() {
     const view = activeEditor();
     if (!view) return;
@@ -1196,6 +1328,18 @@ export default function App() {
       } else if (mod && event.shiftKey && event.key.toLowerCase() === "m") {
         event.preventDefault();
         autoMergeRef.current();
+      } else if (event.altKey && event.key === "\\") {
+        event.preventDefault();
+        swapRef.current();
+      } else if (event.altKey && event.key === "ArrowLeft") {
+        event.preventDefault();
+        pushRef.current("right");
+      } else if (event.altKey && event.key === "ArrowRight") {
+        event.preventDefault();
+        pushRef.current("left");
+      } else if (event.altKey && event.key === "Delete") {
+        event.preventDefault();
+        deleteRef.current();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1324,6 +1468,7 @@ export default function App() {
             highlights={highlights}
             side={side}
             resync={resync}
+            viewOptions={viewOptions}
             onEdits={sendEdits}
             onFocus={setActiveSide}
             onCursor={(paneSide, line, column) =>
@@ -1633,6 +1778,42 @@ export default function App() {
             </button>
           </>
         )}
+        {mode === "pair" ? (
+          <span className="file-actions">
+            <button title="Swap the two panes (Alt+\\)" onClick={() => void swapFiles()}>
+              ⇄
+            </button>
+            <button
+              disabled={!pair}
+              title="Copy the whole left file over the right one"
+              onClick={() => void pushFile("left")}
+            >
+              Push →
+            </button>
+            <button
+              disabled={!pair}
+              title="Copy the whole right file over the left one"
+              onClick={() => void pushFile("right")}
+            >
+              ← Pull
+            </button>
+            <button
+              title="Move the active file to the trash"
+              onClick={() => void deleteActiveFile()}
+            >
+              Delete file
+            </button>
+            <button
+              title="Open the active file in its default application"
+              onClick={() => void openActiveFile(false)}
+            >
+              Open
+            </button>
+            <button title="Copy the active file path" onClick={() => void copyActivePath()}>
+              Path
+            </button>
+          </span>
+        ) : null}
         <span className="diffbar-gap" />
         <label className="diff-toggle" title="Ignore blank-line-only changes">
           <input
@@ -1700,6 +1881,62 @@ export default function App() {
             />
           </form>
         )}
+        <span className="view-toggles">
+          <button
+            className={viewOptions.wrap ? "active" : ""}
+            title="Wrap long lines"
+            onClick={() => updateViewOptions({ wrap: !viewOptions.wrap })}
+          >
+            wrap
+          </button>
+          <button
+            className={viewOptions.lineNumbers ? "active" : ""}
+            title="Show line numbers"
+            onClick={() =>
+              updateViewOptions({ lineNumbers: !viewOptions.lineNumbers })
+            }
+          >
+            #
+          </button>
+          <button
+            className={viewOptions.activeLine ? "active" : ""}
+            title="Highlight the current line"
+            onClick={() =>
+              updateViewOptions({ activeLine: !viewOptions.activeLine })
+            }
+          >
+            current
+          </button>
+          <button
+            className={viewOptions.whitespace ? "active" : ""}
+            title="Show whitespace"
+            onClick={() =>
+              updateViewOptions({ whitespace: !viewOptions.whitespace })
+            }
+          >
+            ¶
+          </button>
+          <button
+            title="Decrease font size"
+            onClick={() =>
+              updateViewOptions({
+                fontSize: Math.max(9, viewOptions.fontSize - 1),
+              })
+            }
+          >
+            A−
+          </button>
+          <button
+            title="Increase font size"
+            onClick={() =>
+              updateViewOptions({
+                fontSize: Math.min(28, viewOptions.fontSize + 1),
+              })
+            }
+          >
+            A+
+          </button>
+        </span>
         <span className="active-side">active: {activeSide}</span>
       </div>
       )}
