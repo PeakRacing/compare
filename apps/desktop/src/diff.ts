@@ -105,6 +105,194 @@ export interface CharMark {
 
 export const setCharMarks = StateEffect.define<CharMark[]>();
 
+interface WordToken {
+  start: number;
+  end: number;
+  text: string;
+}
+
+interface WordChange {
+  base: Array<[number, number]>;
+  target: Array<[number, number]>;
+}
+
+const wordTokenPattern = /[\p{L}\p{N}_]+|\s+|[^\s]/gu;
+
+function tokenizeLine(line: string): WordToken[] {
+  const tokens: WordToken[] = [];
+  wordTokenPattern.lastIndex = 0;
+  let match: RegExpExecArray | null = wordTokenPattern.exec(line);
+  while (match) {
+    tokens.push({
+      start: match.index,
+      end: match.index + match[0].length,
+      text: match[0],
+    });
+    match = wordTokenPattern.exec(line);
+  }
+  return tokens;
+}
+
+function markedRanges(
+  tokens: WordToken[],
+  from: number,
+  to: number,
+  marked: Uint8Array,
+): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  for (let index = 0; index < to - from; index += 1) {
+    if (!marked[index]) continue;
+    const token = tokens[from + index];
+    if (!/\S/.test(token.text)) continue;
+    const last = ranges[ranges.length - 1];
+    if (last && token.start <= last[1]) {
+      last[1] = Math.max(last[1], token.end);
+    } else {
+      ranges.push([token.start, token.end]);
+    }
+  }
+  return ranges;
+}
+
+/** Word-level difference between two changed lines, in UTF-16 offsets. */
+export function wordRanges(base: string, target: string): WordChange {
+  if (!base || !target || base.length + target.length > 8000) {
+    return { base: [], target: [] };
+  }
+  const baseTokens = tokenizeLine(base);
+  const targetTokens = tokenizeLine(target);
+  let start = 0;
+  while (
+    start < baseTokens.length &&
+    start < targetTokens.length &&
+    baseTokens[start].text === targetTokens[start].text
+  ) {
+    start += 1;
+  }
+  let baseEnd = baseTokens.length;
+  let targetEnd = targetTokens.length;
+  while (
+    baseEnd > start &&
+    targetEnd > start &&
+    baseTokens[baseEnd - 1].text === targetTokens[targetEnd - 1].text
+  ) {
+    baseEnd -= 1;
+    targetEnd -= 1;
+  }
+  const baseCount = baseEnd - start;
+  const targetCount = targetEnd - start;
+  const baseMarked = new Uint8Array(baseCount);
+  const targetMarked = new Uint8Array(targetCount);
+  if (baseCount > 0 && targetCount > 0) {
+    if (baseCount * targetCount <= 250_000) {
+      const width = targetCount + 1;
+      const table = new Uint16Array((baseCount + 1) * width);
+      for (let i = baseCount - 1; i >= 0; i -= 1) {
+        for (let j = targetCount - 1; j >= 0; j -= 1) {
+          table[i * width + j] =
+            baseTokens[start + i].text === targetTokens[start + j].text
+              ? table[(i + 1) * width + j + 1] + 1
+              : Math.max(table[(i + 1) * width + j], table[i * width + j + 1]);
+        }
+      }
+      let i = 0;
+      let j = 0;
+      while (i < baseCount && j < targetCount) {
+        if (baseTokens[start + i].text === targetTokens[start + j].text) {
+          i += 1;
+          j += 1;
+        } else if (table[(i + 1) * width + j] >= table[i * width + j + 1]) {
+          baseMarked[i] = 1;
+          i += 1;
+        } else {
+          targetMarked[j] = 1;
+          j += 1;
+        }
+      }
+      while (i < baseCount) {
+        baseMarked[i] = 1;
+        i += 1;
+      }
+      while (j < targetCount) {
+        targetMarked[j] = 1;
+        j += 1;
+      }
+    } else {
+      baseMarked.fill(1);
+      targetMarked.fill(1);
+    }
+  } else if (baseCount > 0) {
+    baseMarked.fill(1);
+  } else {
+    targetMarked.fill(1);
+  }
+  return {
+    base: markedRanges(baseTokens, start, baseEnd, baseMarked),
+    target: markedRanges(targetTokens, start, targetEnd, targetMarked),
+  };
+}
+
+function lineStarts(lines: string[]): number[] {
+  const starts = new Array<number>(lines.length);
+  let offset = 0;
+  for (let index = 0; index < lines.length; index += 1) {
+    starts[index] = offset;
+    offset += lines[index].length + 1;
+  }
+  return starts;
+}
+
+/** Character-level marks for aligned lines of replace chunks in pair mode. */
+export function computeInlineMarks(
+  pair: PairView,
+): Record<number, CharMark[]> {
+  const marks: Record<number, CharMark[]> = {
+    [pair.left.docId]: [],
+    [pair.right.docId]: [],
+  };
+  if (pair.left.text.length + pair.right.text.length > 12_000_000) return marks;
+  const leftLines = pair.left.text.split("\n");
+  const rightLines = pair.right.text.split("\n");
+  const leftStarts = lineStarts(leftLines);
+  const rightStarts = lineStarts(rightLines);
+  let budget = 40_000;
+  for (const chunk of pair.chunks) {
+    if (chunk.kind !== "replace" || budget <= 0) continue;
+    const count = Math.min(
+      chunk.base_end - chunk.base_start,
+      chunk.target_end - chunk.target_start,
+    );
+    for (let index = 0; index < count && budget > 0; index += 1) {
+      const leftLine = chunk.base_start + index;
+      const rightLine = chunk.target_start + index;
+      if (leftLine >= leftLines.length || rightLine >= rightLines.length) break;
+      const change = wordRanges(leftLines[leftLine], rightLines[rightLine]);
+      for (const [from, to] of change.base) {
+        marks[pair.left.docId].push({
+          from: leftStarts[leftLine] + from,
+          to: leftStarts[leftLine] + to,
+          kind: "delete",
+        });
+      }
+      for (const [from, to] of change.target) {
+        marks[pair.right.docId].push({
+          from: rightStarts[rightLine] + from,
+          to: rightStarts[rightLine] + to,
+          kind: "insert",
+        });
+      }
+      budget -= change.base.length + change.target.length;
+    }
+  }
+  const limit = 20_000;
+  for (const key of Object.keys(marks)) {
+    const docId = Number(key);
+    if (marks[docId].length > limit) marks[docId] = marks[docId].slice(0, limit);
+  }
+  return marks;
+}
+
+
 export interface DiffResult {
   chunks: Chunk[];
   added: number;
