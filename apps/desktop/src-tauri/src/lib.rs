@@ -6,6 +6,7 @@
 
 mod doc;
 
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -15,6 +16,7 @@ use ccmp_fs::{FolderCounts, FolderScan, Node, ScanOptions};
 use doc::{AppState, DocMeta, DocView, EditResult, TextEdit};
 use serde::Serialize;
 use tauri::State;
+use tempfile::NamedTempFile;
 
 #[derive(Debug, Serialize)]
 pub struct ChunkView {
@@ -622,6 +624,135 @@ async fn folder_delete(
     folder_refresh(store).await
 }
 
+/// Read repository status for a path.
+#[tauri::command]
+async fn vc_status(path: String) -> Result<ccmp_vc::VcStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        ccmp_vc::status(std::path::Path::new(&path)).map_err(|err| err.to_string())
+    })
+    .await
+    .map_err(|err| format!("status task failed: {err}"))?
+}
+
+/// Run a staging/discarding action against repository-relative paths.
+#[tauri::command]
+async fn vc_action(root: String, action: String, paths: Vec<String>) -> Result<(), String> {
+    let action = match action.as_str() {
+        "add" => ccmp_vc::VcAction::Add,
+        "unstage" => ccmp_vc::VcAction::Unstage,
+        "discard" => ccmp_vc::VcAction::Discard,
+        "remove" => ccmp_vc::VcAction::Remove,
+        other => return Err(format!("unknown VC action {other}")),
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        ccmp_vc::git_action(std::path::Path::new(&root), action, &paths)
+            .map_err(|err| err.to_string())
+    })
+    .await
+    .map_err(|err| format!("vc action task failed: {err}"))?
+}
+
+/// Commit staged changes.
+#[tauri::command]
+async fn vc_commit(root: String, message: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        ccmp_vc::git_commit(std::path::Path::new(&root), &message).map_err(|err| err.to_string())
+    })
+    .await
+    .map_err(|err| format!("commit task failed: {err}"))?
+}
+
+/// Result of opening a working-tree file against the repository.
+#[derive(Debug, Serialize)]
+pub struct VcCompare {
+    /// `pair` or `triple`.
+    pub kind: &'static str,
+    /// Two-pane comparison, for non-conflicted files.
+    pub pair: Option<PairView>,
+    /// Three-pane comparison, for conflicted files.
+    pub triple: Option<TripleView>,
+}
+
+fn register_temp(state: &AppState, bytes: &[u8]) -> Result<DocView, String> {
+    let mut file = NamedTempFile::new().map_err(|err| err.to_string())?;
+    file.write_all(bytes).map_err(|err| err.to_string())?;
+    file.flush().map_err(|err| err.to_string())?;
+    register_file(state, file.path().to_string_lossy().as_ref())
+}
+
+/// Register a generated document that must never be written back.
+fn register_temp_readonly(state: &AppState, bytes: &[u8]) -> Result<DocView, String> {
+    let created = register_temp(state, bytes)?;
+    state.with_doc(created.meta.doc_id, |doc| {
+        doc.readonly = true;
+        Ok(())
+    })?;
+    state.view(created.meta.doc_id)
+}
+
+/// Open a file against its repository version (or both conflict stages).
+#[tauri::command]
+async fn vc_compare(
+    state: State<'_, Arc<AppState>>,
+    root: String,
+    path: String,
+    conflicted: bool,
+    untracked: bool,
+) -> Result<VcCompare, String> {
+    let state = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || {
+        let root_path = PathBuf::from(&root);
+        let working_path = root_path.join(&path);
+        let working = if working_path.exists() {
+            register_file(&state, working_path.to_string_lossy().as_ref())?
+        } else {
+            register_temp_readonly(&state, b"")?
+        };
+        if conflicted {
+            let (ours, theirs) =
+                ccmp_vc::git_conflict_stages(&root_path, &path).map_err(|err| err.to_string())?;
+            let ours_doc = register_temp_readonly(&state, &ours)?;
+            let theirs_doc = register_temp_readonly(&state, &theirs)?;
+            let triple = compute_triple(&ours_doc.text, &working.text, &theirs_doc.text);
+            Ok(VcCompare {
+                kind: "triple",
+                pair: None,
+                triple: Some(TripleView {
+                    local: ours_doc,
+                    merged: working,
+                    remote: theirs_doc,
+                    chunks: triple.chunks,
+                    elapsed_ms: triple.elapsed_ms,
+                }),
+            })
+        } else {
+            let bytes = if untracked {
+                Vec::new()
+            } else {
+                ccmp_vc::git_show_head(&root_path, &path)
+                    .map(|(bytes, _)| bytes)
+                    .map_err(|err| err.to_string())?
+            };
+            let repo = register_temp_readonly(&state, &bytes)?;
+            let diff = compute_diff(&repo.text, &working.text, false, &[]);
+            Ok(VcCompare {
+                kind: "pair",
+                pair: Some(PairView {
+                    left: repo,
+                    right: working,
+                    chunks: diff.chunks,
+                    added: diff.added,
+                    removed: diff.removed,
+                    elapsed_ms: diff.elapsed_ms,
+                }),
+                triple: None,
+            })
+        }
+    })
+    .await
+    .map_err(|err| format!("vc compare task failed: {err}"))?
+}
+
 /// Paths passed on the command line, used to open a comparison at startup.
 #[tauri::command]
 fn initial_paths() -> Vec<String> {
@@ -673,6 +804,10 @@ pub fn run() {
             folder_path,
             folder_copy,
             folder_delete,
+            vc_status,
+            vc_action,
+            vc_commit,
+            vc_compare,
             initial_paths
         ])
         .run(tauri::generate_context!())

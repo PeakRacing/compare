@@ -14,6 +14,7 @@ import {
   historyKeymap,
 } from "@codemirror/commands";
 import { FolderView, type FolderSummary } from "./FolderView";
+import { VcView, type VcEntry, type VcStatus } from "./VcView";
 
 type ScanOptions = {
   ignore_case: boolean;
@@ -41,7 +42,13 @@ import {
 } from "./diff";
 
 type PaneSide = "left" | "right" | "local" | "merged" | "remote";
-type Mode = "pair" | "triple" | "folder";
+type Mode = "pair" | "triple" | "folder" | "vc";
+
+type VcCompare = {
+  kind: string;
+  pair: PairView | null;
+  triple: TripleView | null;
+};
 
 const PAIR_SIDES: PaneSide[] = ["left", "right"];
 const TRIPLE_SIDES: PaneSide[] = ["local", "merged", "remote"];
@@ -235,6 +242,12 @@ export default function App() {
   const [triple, setTriple] = useState<TripleView | null>(null);
   const [folder, setFolder] = useState<FolderSummary | null>(null);
   const [folderBusy, setFolderBusy] = useState(false);
+  const [vc, setVc] = useState<VcStatus | null>(null);
+  const [vcBusy, setVcBusy] = useState(false);
+  const [vcMessage, setVcMessage] = useState("");
+  const [paneLabels, setPaneLabels] = useState<
+    Partial<Record<PaneSide, string>>
+  >({});
   const [folderOptions, setFolderOptions] = useState<ScanOptions>({
     ignore_case: false,
     ignore_symlinks: false,
@@ -342,10 +355,36 @@ export default function App() {
     }
   }
 
+  function adoptPair(result: PairView) {
+    versions.current = new Map([
+      [result.left.docId, result.left.version],
+      [result.right.docId, result.right.version],
+    ]);
+    queues.current.clear();
+    setResync(null);
+    setTriple(null);
+    setPair(result);
+    setMode("pair");
+  }
+
+  function adoptTriple(result: TripleView) {
+    versions.current = new Map([
+      [result.local.docId, result.local.version],
+      [result.merged.docId, result.merged.version],
+      [result.remote.docId, result.remote.version],
+    ]);
+    queues.current.clear();
+    setResync(null);
+    setPair(null);
+    setTriple(result);
+    setMode("triple");
+  }
+
   async function openPaths(left: string, right: string) {
     setBusy(true);
     setError(null);
     setNotice(null);
+    setPaneLabels({});
     closeDocs();
     try {
       const started = performance.now();
@@ -355,15 +394,7 @@ export default function App() {
         ignoreBlankLines: ignoreBlankRef.current,
         textFilters: textFiltersRef.current,
       });
-      versions.current = new Map([
-        [result.left.docId, result.left.version],
-        [result.right.docId, result.right.version],
-      ]);
-      queues.current.clear();
-      setResync(null);
-      setTriple(null);
-      setPair(result);
-      setMode("pair");
+      adoptPair(result);
       setElapsed(performance.now() - started);
     } catch (err) {
       setError(String(err));
@@ -377,6 +408,7 @@ export default function App() {
     setBusy(true);
     setError(null);
     setNotice(null);
+    setPaneLabels({});
     closeDocs();
     try {
       const started = performance.now();
@@ -385,16 +417,7 @@ export default function App() {
         merged,
         remote,
       });
-      versions.current = new Map([
-        [result.local.docId, result.local.version],
-        [result.merged.docId, result.merged.version],
-        [result.remote.docId, result.remote.version],
-      ]);
-      queues.current.clear();
-      setResync(null);
-      setPair(null);
-      setTriple(result);
-      setMode("triple");
+      adoptTriple(result);
       setElapsed(performance.now() - started);
     } catch (err) {
       setError(String(err));
@@ -478,6 +501,122 @@ export default function App() {
       setLeftPath(paths[0]);
       setRightPath(paths[1]);
       void openPaths(paths[0], paths[1]);
+    }
+  }
+
+  async function openVc(target?: string) {
+    let path = target;
+    if (!path) {
+      const picked = await open({ directory: true, multiple: false });
+      if (typeof picked !== "string") return;
+      path = picked;
+    }
+    setVcBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const status = await invoke<VcStatus>("vc_status", { path });
+      setVc(status);
+      setVcMessage("");
+      setMode("vc");
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setVcBusy(false);
+    }
+  }
+
+  async function refreshVc() {
+    if (!vc) return;
+    setVcBusy(true);
+    setError(null);
+    try {
+      const status = await invoke<VcStatus>("vc_status", { path: vc.root });
+      setVc(status);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setVcBusy(false);
+    }
+  }
+
+  async function vcCompare(entry: VcEntry) {
+    if (!vc) return;
+    setVcBusy(true);
+    setError(null);
+    setNotice(null);
+    closeDocs();
+    try {
+      const result = await invoke<VcCompare>("vc_compare", {
+        root: vc.root,
+        path: entry.path,
+        conflicted: entry.state === "conflict",
+        untracked: entry.state === "new" || entry.state === "unversioned",
+      });
+      if (result.kind === "triple" && result.triple) {
+        setPaneLabels({
+          local: `${entry.path} (local)`,
+          merged: entry.path,
+          remote: `${entry.path} (remote)`,
+        });
+        adoptTriple(result.triple);
+        setElapsed(result.triple.elapsed_ms);
+      } else if (result.pair) {
+        const emptySide =
+          entry.state === "new" || entry.state === "unversioned";
+        setPaneLabels({
+          left: emptySide ? `${entry.path} (empty)` : `${entry.path} (HEAD)`,
+          right:
+            entry.state === "missing"
+              ? `${entry.path} (missing)`
+              : entry.path,
+        });
+        adoptPair(result.pair);
+        setElapsed(result.pair.elapsed_ms);
+      }
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setVcBusy(false);
+    }
+  }
+
+  async function vcAction(
+    action: "add" | "unstage" | "discard" | "remove",
+    entry: VcEntry,
+  ) {
+    if (!vc) return;
+    setVcBusy(true);
+    setError(null);
+    try {
+      await invoke("vc_action", {
+        root: vc.root,
+        action,
+        paths: [entry.path],
+      });
+      const status = await invoke<VcStatus>("vc_status", { path: vc.root });
+      setVc(status);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setVcBusy(false);
+    }
+  }
+
+  async function vcCommit() {
+    if (!vc) return;
+    setVcBusy(true);
+    setError(null);
+    try {
+      await invoke("vc_commit", { root: vc.root, message: vcMessage });
+      setVcMessage("");
+      const status = await invoke<VcStatus>("vc_status", { path: vc.root });
+      setVc(status);
+      setNotice("Committed.");
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setVcBusy(false);
     }
   }
 
@@ -930,6 +1069,8 @@ export default function App() {
           } catch {
             void openPaths(files[0], files[1]);
           }
+        } else if (files.length === 1) {
+          void openVc(files[0]);
         }
       } catch {
         // Not running inside the Tauri shell (e.g. a plain browser preview).
@@ -1044,15 +1185,22 @@ export default function App() {
     return side.charAt(0).toUpperCase() + side.slice(1);
   }
 
-  function paneHeader(doc: DocView | null, side: PaneSide, fallback: string | null) {
+  function paneHeader(
+    doc: DocView | null,
+    side: PaneSide,
+    fallback: string | null,
+    label?: string,
+  ) {
     return (
       <div className="pane-head">
-        <span className="pane-title" title={doc?.path ?? ""}>
-          {doc
-            ? doc.name
-            : fallback
-              ? fallback.split(/[\\/]/).pop()
-              : sideLabel(side)}
+        <span className="pane-title" title={label ?? doc?.path ?? ""}>
+          {label
+            ? label
+            : doc
+              ? doc.name
+              : fallback
+                ? fallback.split(/[\\/]/).pop()
+                : sideLabel(side)}
           {doc?.dirty ? <span className="dirty-dot" title="Unsaved changes" /> : null}
         </span>
         {doc ? (
@@ -1096,7 +1244,7 @@ export default function App() {
   ) {
     return (
       <section className="pane" key={side}>
-        {paneHeader(doc, side, fallback)}
+        {paneHeader(doc, side, fallback, paneLabels[side])}
         {doc ? (
           <DiffPane
             doc={doc}
@@ -1144,7 +1292,24 @@ export default function App() {
           <span className="brand-mark">◧</span>
           <span>CodeComparison</span>
         </div>
-        {mode === "folder" ? (
+        {mode === "vc" ? (
+          <>
+            <button disabled={vcBusy} onClick={() => void openVc()}>
+              {vcBusy ? "Loading…" : "Open repository…"}
+            </button>
+            <button disabled={!vc || vcBusy} onClick={() => void refreshVc()}>
+              Refresh
+            </button>
+            <span className="path" title={vc?.root ?? ""}>
+              {vc
+                ? `${vc.root.split(/[\\/]/).filter(Boolean).pop()}${
+                    vc.branch ? ` · ${vc.branch}` : ""
+                  } (${vc.vcs})`
+                : "no repository"}
+            </span>
+            <button onClick={() => setMode("pair")}>Files</button>
+          </>
+        ) : mode === "folder" ? (
           <>
             <button disabled={folderBusy} onClick={() => void openFolders(2)}>
               {folderBusy ? "Scanning…" : "Choose folders…"}
@@ -1254,6 +1419,12 @@ export default function App() {
               onClick={() => void openFolders()}
             >
               Folders…
+            </button>
+            <button
+              title={vc ? "Back to version control view" : "Open version control view"}
+              onClick={() => (vc ? setMode("vc") : void openVc())}
+            >
+              {vc ? "VC" : "VC…"}
             </button>
             {(pair || triple) && (
               <div className="counts">
@@ -1459,7 +1630,27 @@ export default function App() {
         </div>
       )}
 
-      {mode === "folder" ? (
+      {mode === "vc" ? (
+        <main className="vc-main">
+          {vc ? (
+            <VcView
+              status={vc}
+              busy={vcBusy}
+              message={vcMessage}
+              onMessage={setVcMessage}
+              onRefresh={() => void refreshVc()}
+              onAction={(action, entry) => void vcAction(action, entry)}
+              onCompare={(entry) => void vcCompare(entry)}
+              onCommit={() => void vcCommit()}
+            />
+          ) : (
+            <div className="welcome">
+              <h1>Version control.</h1>
+              <p>Open a repository to see modified, new and conflicted files.</p>
+            </div>
+          )}
+        </main>
+      ) : mode === "folder" ? (
         <main className="folder-main">
           {folder ? (
             <FolderView
@@ -1507,7 +1698,20 @@ export default function App() {
         </main>
       )}
 
-      {mode === "folder" ? (
+      {mode === "vc" ? (
+        <footer className="statusbar">
+          <span>
+            {vc
+              ? `${vc.vcs} · ${vc.root}${
+                  vc.branch ? ` · ${vc.branch}` : ""
+                } · ${vc.entries.length} entries`
+              : "no repository loaded"}
+          </span>
+          <span className="status-right">
+            {vc ? `${vc.elapsed_ms} ms` : ""}
+          </span>
+        </footer>
+      ) : mode === "folder" ? (
         <footer className="statusbar">
           <span>
             {folder ? `${folder.counts.files} files` : "no folders loaded"}

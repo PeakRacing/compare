@@ -599,3 +599,126 @@ button.primary:hover:not(:disabled) {
   padding: 3px 6px;
   font-size: 11px;
 }
+
+.vc-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #0b0e14;
+}
+.vc {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.vc-filters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  border-bottom: 1px solid #1c2533;
+  font-size: 11px;
+  color: #93a4bb;
+}
+.vc-count {
+  margin-left: auto;
+  color: #6f8098;
+}
+.vc-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 0;
+}
+.vc-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 12px;
+  font-size: 12px;
+  cursor: default;
+  user-select: none;
+}
+.vc-row:hover {
+  background: #131a24;
+}
+.vc-row.selected {
+  background: #172235;
+}
+.vc-state {
+  width: 16px;
+  text-align: center;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-weight: 700;
+}
+.vc-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  color: #c7d5e8;
+}
+.vc-actions {
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+}
+.vc-row:hover .vc-actions,
+.vc-row.selected .vc-actions {
+  opacity: 1;
+}
+.vc-actions button {
+  font-size: 10px;
+  padding: 1px 6px;
+}
+.vc-empty {
+  padding: 24px;
+  color: #6f8098;
+  font-size: 12px;
+  text-align: center;
+}
+.vc-commit {
+  border-top: 1px solid #1c2533;
+  padding: 8px 12px;
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+}
+.vc-commit textarea {
+  flex: 1;
+  min-height: 48px;
+  resize: vertical;
+  background: #0f141c;
+  border: 1px solid #263244;
+  color: #dbe6f5;
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 12px;
+}
+.vc-commit-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  justify-content: flex-end;
+}
+.vc-selected {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  color: #6f8098;
+}
+.state-modified { color: #e0a33a; }
+.state-new { color: #42b983; }
+.state-removed { color: #e05656; }
+.state-missing { color: #e05656; }
+.state-conflict { color: #c586f0; }
+.state-unversioned { color: #4f9cf0; }
+.state-ignored { color: #6f8098; }
+.state-error { color: #ff5f5f; }

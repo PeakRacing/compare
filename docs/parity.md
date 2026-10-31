@@ -19,7 +19,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | Swap panes, push/pull changes, delete to trash | planned |
 | File | Copy/delete change above/below | partial (copy/delete current change; above/below pending) |
 | File | Next/prev change, diff, conflict | done (change + conflict navigation; prev/next-diff shortcut pending) |
-| File | Merge all left/right/all | planned (M2) |
+| File | Merge all left/right/all | done (auto-merge, pull all, resolve all) |
 | File | Sync points | planned |
 | File | Find/replace with regex/case/wrap, cross-pane | partial (per-pane CM6 panel; cross-pane pending) |
 | File | Go to line | done |
@@ -32,16 +32,16 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | Folder | 2/3 recursive tree comparison | done (2/3 roots, lazy tree, open pair/triple on double-click) |
 | Folder | Same/Modified/New/Missing/Error + SameFiltered states | partial (all states except SameFiltered; populated by scanner) |
 | Folder | Columns: name/size/mtime/ISO/permissions | partial (name+size inline, mtime in tooltip; configurable columns pending) |
-| Folder | Filename glob + state filters | partial (state filters done; filename glob pending) |
-| Folder | Ignore case, normalize encoding, shallow compare | partial (ignore-case/shallow/ignore-symlinks in scanner options; UI pending) |
-| Folder | Ignore symlinks | partial (scanner + option; UI pending) |
+| Folder | Filename glob + state filters | done (comma-separated globs, state toggles) |
+| Folder | Ignore case, normalize encoding, shallow compare | partial (ignore-case/shallow UI done; normalize encoding pending) |
+| Folder | Ignore symlinks | done |
 | Folder | Copy left/right, delete, mark + compare-marked | partial (copy direction + trash delete; mark/compare-marked pending) |
 | Folder | Flatten folders, auto-compare, summary bars | partial (footer summary; flatten/auto-compare pending) |
 | Folder | Archives (zip/tar built-in; 7z/rar/... helpers) | planned |
-| VC | Git/Hg/SVN/Bzr/Darcs/CVS states + filters | planned (M4) |
-| VC | Compare, add/unstage/remove/revert/resolve/delete-locally | planned |
-| VC | Commit/update/push dialogs, console output | planned |
-| VC | Conflict 3-pane merge with merge output | planned |
+| VC | Git/Hg/SVN/Bzr/Darcs/CVS states + filters | partial (git status/states/filters; other VCS pending) |
+| VC | Compare, add/unstage/remove/revert/resolve/delete-locally | partial (git compare/add/remove/discard/resolve; unstage pending) |
+| VC | Commit/update/push dialogs, console output | partial (commit panel; update/push/console pending) |
+| VC | Conflict 3-pane merge with merge output | done (ours/merged/theirs, editable merged) |
 | VC | Left-is-local and merge-file-order preferences | planned |
 | Image | Side-by-side image view, zoom/fit/pan | planned (M4) |
 | Shell | New-comparison dialog, recent, preferences | planned (M5) |

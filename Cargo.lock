@@ -431,6 +431,7 @@ version = "0.1.0"
 dependencies = [
  "ccmp-io",
  "serde",
+ "tempfile",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -571,6 +572,7 @@ dependencies = [
  "ccmp-core",
  "ccmp-fs",
  "ccmp-io",
+ "ccmp-vc",
  "ropey",
  "serde",
  "serde_json",
