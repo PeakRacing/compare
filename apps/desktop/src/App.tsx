@@ -189,6 +189,32 @@ function chunkSpan(chunk: Chunk | MergeChunk, side: PaneSide): [number, number] 
   return [chunk.merged_start, chunk.merged_end];
 }
 
+/** A fractional band in the pane overview strip. */
+type OverviewMark = { from: number; to: number; kind: string };
+
+/** Build the change bands for one pane, as fractions of its line count. */
+function overviewMarks(
+  chunks: Array<Chunk | MergeChunk>,
+  side: PaneSide,
+  lineCount: number,
+): OverviewMark[] {
+  if (lineCount <= 0) return [];
+  const marks: OverviewMark[] = [];
+  for (const chunk of chunks) {
+    if (chunk.kind === "equal") continue;
+    const [start, end] = chunkSpan(chunk, side);
+    const from = Math.max(0, Math.min(1, start / lineCount));
+    const to = Math.max(0, Math.min(1, end / lineCount));
+    if (to - from < 0.0015) {
+      // Keep one-line changes visible in short files.
+      marks.push({ from, to: Math.min(1, from + 0.0015), kind: chunk.kind });
+    } else {
+      marks.push({ from, to, kind: chunk.kind });
+    }
+  }
+  return marks;
+}
+
 /** Map a 1-based line through diff chunks, preserving position within a change. */
 function mapLineThroughSpans(line: number, spans: LineSpan[]): number {
   const index = line - 1;
@@ -325,6 +351,7 @@ interface PaneProps {
   doc: DocView | null;
   highlights: Highlight[];
   charMarks: CharMark[];
+  overview: OverviewMark[];
   side: PaneSide;
   resync: Resync | null;
   viewOptions: ViewOptions;
@@ -338,6 +365,7 @@ function DiffPane({
   doc,
   highlights,
   charMarks,
+  overview,
   side,
   resync,
   viewOptions,
@@ -456,7 +484,49 @@ function DiffPane({
     suppressEdits.current = false;
   }, [resync, doc]);
 
-  return <div className="pane-editor" ref={hostRef} />;
+  function jumpToFraction(fraction: number) {
+    const view = viewRef.current;
+    if (!view) return;
+    const clamped = Math.max(0, Math.min(1, fraction));
+    const lineCount = view.state.doc.lines;
+    const line = view.state.doc.line(
+      Math.min(lineCount, Math.max(1, Math.round(clamped * lineCount) + 1)),
+    );
+    view.dispatch({
+      selection: { anchor: line.from },
+      effects: EditorView.scrollIntoView(line.from, { y: "center" }),
+    });
+    view.focus();
+    onFocusRef.current(side);
+  }
+
+  return (
+    <div className="pane-body">
+      <div className="pane-editor" ref={hostRef} />
+      {overview.length > 0 && (
+        <div
+          className="pane-overview"
+          title="Change overview — click to jump"
+          onMouseDown={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            if (rect.height <= 0) return;
+            jumpToFraction((event.clientY - rect.top) / rect.height);
+          }}
+        >
+          {overview.map((mark, index) => (
+            <span
+              key={index}
+              className={`ov-${mark.kind}`}
+              style={{
+                top: `${mark.from * 100}%`,
+                height: `${Math.max(0.2, (mark.to - mark.from) * 100)}%`,
+              }}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 interface PreferencesProps {
@@ -2932,6 +3002,7 @@ export default function App() {
     doc: DocView | null,
     fallback: string | null,
     highlights: Highlight[],
+    overview: OverviewMark[],
   ) {
     return (
       <section className="pane" key={side}>
@@ -2941,6 +3012,7 @@ export default function App() {
             doc={doc}
             highlights={highlights}
             charMarks={doc ? (inlineMarks[doc.docId] ?? []) : []}
+            overview={overview}
             side={side}
             resync={resync}
             viewOptions={viewOptions}
@@ -3647,14 +3719,54 @@ export default function App() {
         >
           {mode === "triple" ? (
             <>
-              {renderPane("local", localDoc, localPath, localHighlights)}
-              {renderPane("merged", mergedDoc, mergedPath, mergedHighlights)}
-              {renderPane("remote", remoteDoc, remotePath, remoteHighlights)}
+              {renderPane(
+                "local",
+                localDoc,
+                localPath,
+                localHighlights,
+                triple && localDoc
+                  ? overviewMarks(triple.chunks, "local", localDoc.lineCount)
+                  : [],
+              )}
+              {renderPane(
+                "merged",
+                mergedDoc,
+                mergedPath,
+                mergedHighlights,
+                triple && mergedDoc
+                  ? overviewMarks(triple.chunks, "merged", mergedDoc.lineCount)
+                  : [],
+              )}
+              {renderPane(
+                "remote",
+                remoteDoc,
+                remotePath,
+                remoteHighlights,
+                triple && remoteDoc
+                  ? overviewMarks(triple.chunks, "remote", remoteDoc.lineCount)
+                  : [],
+              )}
             </>
           ) : (
             <>
-              {renderPane("left", leftDoc, leftPath, leftHighlights)}
-              {renderPane("right", rightDoc, rightPath, rightHighlights)}
+              {renderPane(
+                "left",
+                leftDoc,
+                leftPath,
+                leftHighlights,
+                pair && leftDoc
+                  ? overviewMarks(pair.chunks, "left", leftDoc.lineCount)
+                  : [],
+              )}
+              {renderPane(
+                "right",
+                rightDoc,
+                rightPath,
+                rightHighlights,
+                pair && rightDoc
+                  ? overviewMarks(pair.chunks, "right", rightDoc.lineCount)
+                  : [],
+              )}
             </>
           )}
           {!pair && !triple && !busy && (

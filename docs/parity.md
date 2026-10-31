@@ -28,7 +28,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | Text filters, ignore blank lines | done (regex text filters + blank-line ignore) |
 | File | Syntax highlighting + color schemes + language override | partial (lazy grammar loading for most languages via language-data; dark token palette; color schemes and manual override pending) |
 | File | Line numbers, whitespace, wrap, font, indent, zoom | partial (numbers/whitespace/wrap/current line/font zoom done; indent settings pending) |
-| File | Overview map (chunkmap/filemap) | planned |
+| File | Overview map (chunkmap/filemap) | partial (per-pane change bands coloured by kind, click to jump; viewport indicator and drag-scrolling pending) |
 | File | Scroll lock + Meld-style vertical sync | done (chunk-mapped vertical + horizontal sync with echo lock) |
 | Folder | 2/3 recursive tree comparison | done (2/3 roots, lazy tree, open pair/triple on double-click) |
 | Folder | Same/Modified/New/Missing/Error + SameFiltered states | partial (all states except SameFiltered; populated by scanner) |

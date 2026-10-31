@@ -1223,3 +1223,46 @@ button.primary:hover:not(:disabled) {
   font-size: 14px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
 }
+.pane-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+}
+
+.pane-body .pane-editor {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pane-overview {
+  flex: 0 0 11px;
+  position: relative;
+  background: #0b0f14;
+  border-left: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.pane-overview span {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  min-height: 1px;
+  border-radius: 2px;
+}
+
+.pane-overview .ov-insert {
+  background: #2ea043;
+}
+
+.pane-overview .ov-delete {
+  background: #f85149;
+}
+
+.pane-overview .ov-replace {
+  background: #d29922;
+}
+
+.pane-overview .ov-conflict {
+  background: #a371f7;
+}
