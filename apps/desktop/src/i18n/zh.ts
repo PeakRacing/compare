@@ -20,6 +20,7 @@ export const zh: Record<string, string> = {
   "Reset to defaults": "恢复默认",
   "Language": "语言",
   "Follow system": "跟随系统",
+  "Appearance": "外观",
   "Theme": "主题",
   "System": "跟随系统",
   "Dark": "深色",

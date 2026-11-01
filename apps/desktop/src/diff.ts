@@ -332,6 +332,7 @@ export interface ViewOptions {
   whitespace: boolean;
   fontSize: number;
   tabSize: number;
+  theme: ThemeMode;
 }
 
 export const defaultViewOptions: ViewOptions = {
@@ -341,6 +342,7 @@ export const defaultViewOptions: ViewOptions = {
   whitespace: false,
   fontSize: 13,
   tabSize: 4,
+  theme: "system",
 };
 
 export const viewOptionsCompartment = new Compartment();
@@ -499,116 +501,171 @@ function makeFindField(): StateField<DecorationSet> {
   });
 }
 
-const sharedTheme = EditorView.theme(
-  {
-    "&": {
-      color: "#d8dee9",
-      backgroundColor: "#11151c",
-      height: "100%",
+export type ThemeMode = "system" | "light" | "dark";
+export type ResolvedTheme = "light" | "dark";
+
+function editorTheme(dark: boolean): Extension {
+  const c = dark
+    ? {
+        text: "#d8dee9",
+        background: "#11151c",
+        gutterBg: "#0d1117",
+        gutterText: "#52606d",
+        activeLine: "rgba(255, 255, 255, 0.03)",
+        panel: "#0f141b",
+        border: "#21262d",
+        inputBg: "#161b22",
+        inputBorder: "#30363d",
+        inputHover: "#21262d",
+        label: "#8b949e",
+        selection: "#264f78",
+      }
+    : {
+        text: "#1f2328",
+        background: "#ffffff",
+        gutterBg: "#f6f8fa",
+        gutterText: "#6e7781",
+        activeLine: "rgba(0, 0, 0, 0.035)",
+        panel: "#f6f8fa",
+        border: "#d0d7de",
+        inputBg: "#ffffff",
+        inputBorder: "#d0d7de",
+        inputHover: "#eaeef2",
+        label: "#57606a",
+        selection: "#b6d7ff",
+      };
+  return EditorView.theme(
+    {
+      "&": {
+        color: c.text,
+        backgroundColor: c.background,
+        height: "100%",
+      },
+      ".cm-scroller": {
+        fontFamily:
+          'ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace',
+        fontSize: "13px",
+        lineHeight: "1.55",
+        overflow: "auto",
+      },
+      ".cm-content": {
+        padding: "8px 0 40vh 0",
+      },
+      ".cm-gutters": {
+        backgroundColor: c.gutterBg,
+        color: c.gutterText,
+        border: "none",
+      },
+      ".cm-lineNumbers .cm-gutterElement": {
+        padding: "0 10px 0 8px",
+      },
+      ".cm-activeLine": {
+        backgroundColor: c.activeLine,
+      },
+      ".ccmp-line-ins": {
+        backgroundColor: "rgba(46, 160, 67, 0.20)",
+        boxShadow: "inset 2px 0 0 #2ea043",
+      },
+      ".ccmp-line-del": {
+        backgroundColor: "rgba(248, 81, 73, 0.20)",
+        boxShadow: "inset 2px 0 0 #f85149",
+      },
+      ".ccmp-line-mod": {
+        backgroundColor: "rgba(210, 153, 34, 0.18)",
+        boxShadow: "inset 2px 0 0 #d29922",
+      },
+      ".ccmp-line-conflict": {
+        backgroundColor: "rgba(219, 109, 40, 0.22)",
+        boxShadow: "inset 2px 0 0 #db6d28",
+      },
+      ".ccmp-line-sync": {
+        backgroundColor: "rgba(56, 189, 248, 0.08)",
+        boxShadow: "inset 2px 0 0 #38bdf8",
+      },
+      ".ccmp-word-ins": {
+        backgroundColor: "rgba(46, 160, 67, 0.55)",
+        borderRadius: "2px",
+      },
+      ".ccmp-word-del": {
+        backgroundColor: "rgba(248, 81, 73, 0.5)",
+        borderRadius: "2px",
+      },
+      ".ccmp-word-mod": {
+        backgroundColor: "rgba(210, 153, 34, 0.5)",
+        borderRadius: "2px",
+      },
+      ".ccmp-find": {
+        backgroundColor: "rgba(210, 153, 34, 0.35)",
+        borderRadius: "2px",
+      },
+      ".ccmp-find-current": {
+        backgroundColor: "rgba(210, 153, 34, 0.85)",
+        outline: "1px solid #f0b429",
+        borderRadius: "2px",
+      },
+      ".cm-panels": {
+        backgroundColor: c.panel,
+        color: c.text,
+      },
+      ".cm-panels.cm-panels-top": {
+        borderBottom: `1px solid ${c.border}`,
+      },
+      ".cm-panel.cm-search": {
+        padding: "6px 8px",
+        fontFamily:
+          'ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace',
+        fontSize: "11.5px",
+      },
+      ".cm-panel.cm-search input, .cm-panel.cm-search button": {
+        backgroundColor: c.inputBg,
+        color: c.text,
+        border: `1px solid ${c.inputBorder}`,
+        borderRadius: "4px",
+        padding: "2px 6px",
+        fontSize: "11.5px",
+      },
+      ".cm-panel.cm-search button:hover": {
+        backgroundColor: c.inputHover,
+      },
+      ".cm-panel.cm-search label": {
+        color: c.label,
+        fontSize: "11px",
+      },
+      ".cm-searchMatch": {
+        backgroundColor: "rgba(210, 153, 34, 0.32)",
+        outline: "1px solid rgba(210, 153, 34, 0.5)",
+      },
+      ".cm-searchMatch.cm-searchMatch-selected": {
+        backgroundColor: "rgba(210, 153, 34, 0.55)",
+      },
+      ".cm-selectionBackground, ::selection": {
+        backgroundColor: c.selection,
+      },
     },
-    ".cm-scroller": {
-      fontFamily:
-        'ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace',
-      fontSize: "13px",
-      lineHeight: "1.55",
-      overflow: "auto",
-    },
-    ".cm-content": {
-      padding: "8px 0 40vh 0",
-    },
-    ".cm-gutters": {
-      backgroundColor: "#0d1117",
-      color: "#52606d",
-      border: "none",
-    },
-    ".cm-lineNumbers .cm-gutterElement": {
-      padding: "0 10px 0 8px",
-    },
-    ".cm-activeLine": {
-      backgroundColor: "rgba(255, 255, 255, 0.03)",
-    },
-    ".ccmp-line-ins": {
-      backgroundColor: "rgba(46, 160, 67, 0.20)",
-      boxShadow: "inset 2px 0 0 #2ea043",
-    },
-    ".ccmp-line-del": {
-      backgroundColor: "rgba(248, 81, 73, 0.20)",
-      boxShadow: "inset 2px 0 0 #f85149",
-    },
-    ".ccmp-line-mod": {
-      backgroundColor: "rgba(210, 153, 34, 0.18)",
-      boxShadow: "inset 2px 0 0 #d29922",
-    },
-    ".ccmp-line-conflict": {
-      backgroundColor: "rgba(219, 109, 40, 0.22)",
-      boxShadow: "inset 2px 0 0 #db6d28",
-    },
-    ".ccmp-line-sync": {
-      backgroundColor: "rgba(56, 189, 248, 0.08)",
-      boxShadow: "inset 2px 0 0 #38bdf8",
-    },
-    ".ccmp-word-ins": {
-      backgroundColor: "rgba(46, 160, 67, 0.55)",
-      borderRadius: "2px",
-    },
-    ".ccmp-word-del": {
-      backgroundColor: "rgba(248, 81, 73, 0.5)",
-      borderRadius: "2px",
-    },
-    ".ccmp-word-mod": {
-      backgroundColor: "rgba(210, 153, 34, 0.5)",
-      borderRadius: "2px",
-    },
-    ".ccmp-find": {
-      backgroundColor: "rgba(210, 153, 34, 0.35)",
-      borderRadius: "2px",
-    },
-    ".ccmp-find-current": {
-      backgroundColor: "rgba(210, 153, 34, 0.85)",
-      outline: "1px solid #f0b429",
-      borderRadius: "2px",
-    },
-    ".cm-panels": {
-      backgroundColor: "#0f141b",
-      color: "#d8dee9",
-    },
-    ".cm-panels.cm-panels-top": {
-      borderBottom: "1px solid #21262d",
-    },
-    ".cm-panel.cm-search": {
-      padding: "6px 8px",
-      fontFamily:
-        'ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace',
-      fontSize: "11.5px",
-    },
-    ".cm-panel.cm-search input, .cm-panel.cm-search button": {
-      backgroundColor: "#161b22",
-      color: "#d8dee9",
-      border: "1px solid #30363d",
-      borderRadius: "4px",
-      padding: "2px 6px",
-      fontSize: "11.5px",
-    },
-    ".cm-panel.cm-search button:hover": {
-      backgroundColor: "#21262d",
-    },
-    ".cm-panel.cm-search label": {
-      color: "#8b949e",
-      fontSize: "11px",
-    },
-    ".cm-searchMatch": {
-      backgroundColor: "rgba(210, 153, 34, 0.32)",
-      outline: "1px solid rgba(210, 153, 34, 0.5)",
-    },
-    ".cm-searchMatch.cm-searchMatch-selected": {
-      backgroundColor: "rgba(210, 153, 34, 0.55)",
-    },
-    ".cm-selectionBackground, ::selection": {
-      backgroundColor: "#264f78",
-    },
-  },
-  { dark: true },
-);
+    { dark },
+  );
+}
+
+const darkTheme = editorTheme(true);
+const lightTheme = editorTheme(false);
+
+/** Compartment holding the resolved editor theme for one pane. */
+export const themeCompartment = new Compartment();
+
+/** Compartment holding the syntax highlight style for one pane. */
+export const highlightCompartment = new Compartment();
+
+export function themeExtension(theme: ResolvedTheme): Extension {
+  return theme === "dark" ? darkTheme : lightTheme;
+}
+
+function highlightStyle(theme: ResolvedTheme): HighlightStyle {
+  return theme === "dark" ? codeHighlightStyle : lightHighlightStyle;
+}
+
+export function highlightExtension(theme: ResolvedTheme): Extension {
+  return syntaxHighlighting(highlightStyle(theme));
+}
 
 /** Editor theme used by every pane. */
 const codeHighlightStyle = HighlightStyle.define([
@@ -643,6 +700,40 @@ const codeHighlightStyle = HighlightStyle.define([
   { tag: [tags.atom, tags.bool, tags.special(tags.variableName)], color: "#f78c6c" },
   { tag: [tags.processingInstruction, tags.string, tags.inserted], color: "#c3e88d" },
   { tag: tags.invalid, color: "#ff5370" },
+]);
+
+const lightHighlightStyle = HighlightStyle.define([
+  { tag: tags.keyword, color: "#7c3aed" },
+  { tag: [tags.name, tags.propertyName, tags.macroName], color: "#1d4ed8" },
+  { tag: [tags.function(tags.variableName), tags.labelName], color: "#1d4ed8" },
+  { tag: [tags.color, tags.constant(tags.name), tags.standard(tags.name)], color: "#b45309" },
+  { tag: [tags.definition(tags.name), tags.separator], color: "#b91c1c" },
+  {
+    tag: [
+      tags.typeName,
+      tags.className,
+      tags.number,
+      tags.changed,
+      tags.annotation,
+      tags.modifier,
+      tags.self,
+      tags.namespace,
+    ],
+    color: "#b45309",
+  },
+  {
+    tag: [tags.operator, tags.operatorKeyword, tags.url, tags.escape, tags.regexp],
+    color: "#0f766e",
+  },
+  { tag: [tags.meta, tags.comment], color: "#6b7280", fontStyle: "italic" },
+  { tag: tags.strong, fontWeight: "bold" },
+  { tag: tags.emphasis, fontStyle: "italic" },
+  { tag: tags.strikethrough, textDecoration: "line-through" },
+  { tag: tags.link, color: "#1d4ed8", textDecoration: "underline" },
+  { tag: tags.heading, fontWeight: "bold", color: "#1d4ed8" },
+  { tag: [tags.atom, tags.bool, tags.special(tags.variableName)], color: "#c2410c" },
+  { tag: [tags.processingInstruction, tags.string, tags.inserted], color: "#15803d" },
+  { tag: tags.invalid, color: "#b91c1c" },
 ]);
 
 /** Compartment holding the language support for one pane. */
@@ -701,12 +792,13 @@ export function paneExtensions(
   readonly: boolean,
   viewOptions: ViewOptions,
   locale: string,
+  theme: ResolvedTheme,
 ): Extension[] {
   return [
     viewOptionsCompartment.of(viewOptionExtensions(viewOptions)),
     editableCompartment.of(EditorView.editable.of(!readonly)),
-    sharedTheme,
-    syntaxHighlighting(codeHighlightStyle),
+    themeCompartment.of(themeExtension(theme)),
+    highlightCompartment.of(highlightExtension(theme)),
     languageCompartment.of([]),
     phrasesCompartment.of(editorPhrases(locale)),
     makeHighlightField(),

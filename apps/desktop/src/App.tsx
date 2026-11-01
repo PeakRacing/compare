@@ -102,10 +102,14 @@ import {
   defaultViewOptions,
   editableCompartment,
   editorPhrases,
+  highlightCompartment,
+  highlightExtension,
   languageCompartment,
   loadLanguageFor,
   paneExtensions,
   phrasesCompartment,
+  themeCompartment,
+  themeExtension,
   setCharMarks,
   setFindMarks,
   setHighlights,
@@ -121,6 +125,7 @@ import {
   type Highlight,
   type MergeChunk,
   type PairView,
+  type ResolvedTheme,
   type SyncPoint,
   type TripleDiff,
   type TripleView,
@@ -363,6 +368,7 @@ interface PaneProps {
   side: PaneSide;
   resync: Resync | null;
   viewOptions: ViewOptions;
+  theme: ResolvedTheme;
   onReady(view: EditorView | null): void;
   onEdits(docId: number, edits: Edit[]): void;
   onFocus(side: PaneSide): void;
@@ -377,6 +383,7 @@ function DiffPane({
   side,
   resync,
   viewOptions,
+  theme,
   onReady,
   onEdits,
   onFocus,
@@ -403,7 +410,12 @@ function DiffPane({
       state: EditorState.create({
         doc: doc.text,
         extensions: [
-          ...paneExtensions(doc.readonly, viewOptionsRef.current, locale),
+          ...paneExtensions(
+            doc.readonly,
+            viewOptionsRef.current,
+            locale,
+            theme,
+          ),
           history(),
           search({ top: true }),
           keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap]),
@@ -482,6 +494,16 @@ function DiffPane({
       ),
     });
   }, [viewOptions]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: [
+        themeCompartment.reconfigure(themeExtension(theme)),
+        highlightCompartment.reconfigure(highlightExtension(theme)),
+      ],
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [theme, doc?.docId]);
 
   useEffect(() => {
     viewRef.current?.dispatch({ effects: setHighlights.of(highlights) });
@@ -650,6 +672,22 @@ function PreferencesDialog({
                 <option value="system">{t("Follow system")}</option>
                 <option value="en">English</option>
                 <option value="zh-CN">简体中文</option>
+              </select>
+            </label>
+          </section>
+          <section>
+            <h4>{t("Appearance")}</h4>
+            <label className="prefs-row">
+              {t("Theme")}
+              <select
+                value={view.theme}
+                onChange={(event) =>
+                  onView({ theme: event.target.value as ViewOptions["theme"] })
+                }
+              >
+                <option value="system">{t("Follow system")}</option>
+                <option value="light">{t("Light")}</option>
+                <option value="dark">{t("Dark")}</option>
               </select>
             </label>
           </section>
@@ -944,6 +982,17 @@ export default function App() {
     }
     return defaultViewOptions;
   });
+  const [systemDark, setSystemDark] = useState(() =>
+    typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+      : false,
+  );
+  const resolvedTheme: ResolvedTheme =
+    viewOptions.theme === "system"
+      ? systemDark
+        ? "dark"
+        : "light"
+      : viewOptions.theme;
   const [paneLabels, setPaneLabels] = useState<
     Partial<Record<PaneSide, string>>
   >({});
@@ -1030,6 +1079,18 @@ export default function App() {
       // Persistence is best-effort.
     }
   }, [viewOptions]);
+
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-color-scheme: dark)");
+    const update = () => setSystemDark(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = resolvedTheme;
+  }, [resolvedTheme]);
 
   useEffect(() => {
     try {
@@ -3312,6 +3373,7 @@ export default function App() {
             side={side}
             resync={resync}
             viewOptions={viewOptions}
+            theme={resolvedTheme}
             onEdits={sendEdits}
             onFocus={setActiveSide}
             onCursor={(paneSide, line, column) =>
