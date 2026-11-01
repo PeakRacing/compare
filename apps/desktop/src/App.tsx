@@ -1172,7 +1172,7 @@ export default function App() {
   const [findVersion, setFindVersion] = useState(0);
   const views = useRef<Partial<Record<PaneSide, EditorView | null>>>({});
   const [viewsVersion, setViewsVersion] = useState(0);
-  const syncLock = useRef(0);
+  const syncEcho = useRef(new Map<EditorView, number>());
   const ignoreBlankRef = useRef(false);
   const pairRef = useRef<PairView | null>(null);
   const tripleRef = useRef<TripleView | null>(null);
@@ -1622,7 +1622,7 @@ export default function App() {
     );
     queues.current.clear();
     views.current = {};
-    syncLock.current = 0;
+    syncEcho.current.clear();
     currentTabId.current = snapshot.id;
     if (snapshot.mode === "folder" && snapshot.folder) {
       // The folder store is global; rescan so lazy child lookups point at the
@@ -1675,7 +1675,7 @@ export default function App() {
     versions.current.clear();
     queues.current.clear();
     views.current = {};
-    syncLock.current = 0;
+    syncEcho.current.clear();
   }
 
   function closeTab(snapshot: TabSnapshot) {
@@ -3407,8 +3407,13 @@ export default function App() {
       spanCache.set(key, spans);
       return spans;
     };
+    const applyScroll = (to: EditorView, top: number) => {
+      to.scrollDOM.scrollTop = top;
+      // Remember the clamped value so the scroll event triggered by this write
+      // can be recognised as an echo instead of a user scroll.
+      syncEcho.current.set(to, to.scrollDOM.scrollTop);
+    };
     const sync = (from: EditorView) => {
-      if (performance.now() < syncLock.current) return;
       const fromSide = [...viewsBySide.entries()].find(
         ([, view]) => view === from,
       )?.[0];
@@ -3423,10 +3428,9 @@ export default function App() {
       if (aligned) {
         // Both editors reserve the same vertical space for each chunk (alignment
         // gaps), so an identical scrollTop keeps the corresponding lines level.
-        syncLock.current = performance.now() + 160;
         for (const to of viewsBySide.values()) {
           if (to === from) continue;
-          to.scrollDOM.scrollTop = scroller.scrollTop;
+          applyScroll(to, scroller.scrollTop);
           const maxX = to.scrollDOM.scrollWidth - to.scrollDOM.clientWidth;
           to.scrollDOM.scrollLeft = Math.max(
             0,
@@ -3443,7 +3447,6 @@ export default function App() {
         block.height > 0
           ? Math.min(1, Math.max(0, (anchorY - block.top) / block.height))
           : 0;
-      syncLock.current = performance.now() + 160;
       for (const [toSide, to] of viewsBySide) {
         if (to === from) continue;
         const spans = spansBetween(fromSide, toSide);
@@ -3457,9 +3460,12 @@ export default function App() {
         );
         const targetY = targetBlock.top + fraction * targetBlock.height;
         const max = to.scrollDOM.scrollHeight - to.scrollDOM.clientHeight;
-        to.scrollDOM.scrollTop = Math.max(
-          0,
-          Math.min(max, targetY - to.scrollDOM.clientHeight * SYNC_ANCHOR),
+        applyScroll(
+          to,
+          Math.max(
+            0,
+            Math.min(max, targetY - to.scrollDOM.clientHeight * SYNC_ANCHOR),
+          ),
         );
         const maxX =
           to.scrollDOM.scrollWidth - to.scrollDOM.clientWidth;
@@ -3470,7 +3476,14 @@ export default function App() {
       }
     };
     const listeners = [...viewsBySide.values()].map((view) => {
-      const listener = () => sync(view);
+      const listener = () => {
+        const expected = syncEcho.current.get(view);
+        if (expected !== undefined) {
+          syncEcho.current.delete(view);
+          if (Math.abs(expected - view.scrollDOM.scrollTop) <= 1.5) return;
+        }
+        sync(view);
+      };
       view.scrollDOM.addEventListener("scroll", listener, { passive: true });
       return [view, listener] as const;
     });
