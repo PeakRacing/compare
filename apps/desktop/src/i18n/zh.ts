@@ -21,6 +21,8 @@ export const zh: Record<string, string> = {
   "Language": "语言",
   "Follow system": "跟随系统",
   "Appearance": "外观",
+  "Show permissions column": "显示权限列",
+  "Use ISO date format": "使用 ISO 日期格式",
   "Theme": "主题",
   "System": "跟随系统",
   "Dark": "深色",

@@ -16,7 +16,12 @@ import {
   history,
   historyKeymap,
 } from "@codemirror/commands";
-import { FolderView, type FolderSummary } from "./FolderView";
+import {
+  defaultFolderDisplay,
+  FolderView,
+  type FolderDisplay,
+  type FolderSummary,
+} from "./FolderView";
 import { VcView, type VcEntry, type VcStatus } from "./VcView";
 import { ImagePairView, type ImageInfo } from "./ImageView";
 import { PatchDialog } from "./PatchDialog";
@@ -88,6 +93,21 @@ function loadFolderOptions(): ScanOptions {
     // Ignore malformed stored preferences.
   }
   return defaultFolderOptions;
+}
+
+function loadFolderDisplay(): FolderDisplay {
+  try {
+    const stored = window.localStorage.getItem("ccmp.folderDisplay");
+    if (stored) {
+      return {
+        ...defaultFolderDisplay,
+        ...(JSON.parse(stored) as Partial<FolderDisplay>),
+      };
+    }
+  } catch {
+    // Ignore malformed stored preferences.
+  }
+  return defaultFolderDisplay;
 }
 
 function parseFilterList(text: string): string[] {
@@ -578,6 +598,8 @@ interface PreferencesProps {
   onTextFilters(value: string): void;
   folders: ScanOptions;
   onFolders(patch: Partial<ScanOptions>): void;
+  folderDisplay: FolderDisplay;
+  onFolderDisplay(patch: Partial<FolderDisplay>): void;
   onReset(): void;
   onClose(): void;
 }
@@ -591,6 +613,8 @@ function PreferencesDialog({
   onTextFilters,
   folders,
   onFolders,
+  folderDisplay,
+  onFolderDisplay,
   onReset,
   onClose,
 }: PreferencesProps) {
@@ -810,6 +834,26 @@ function PreferencesDialog({
               />
               {t("Compare top-level entries only")}
             </label>
+            <label className="prefs-row">
+              <input
+                type="checkbox"
+                checked={folderDisplay.showPermissions}
+                onChange={(event) =>
+                  onFolderDisplay({ showPermissions: event.target.checked })
+                }
+              />
+              {t("Show permissions column")}
+            </label>
+            <label className="prefs-row">
+              <input
+                type="checkbox"
+                checked={folderDisplay.isoDates}
+                onChange={(event) =>
+                  onFolderDisplay({ isoDates: event.target.checked })
+                }
+              />
+              {t("Use ISO date format")}
+            </label>
             <label className="prefs-row prefs-stack">
               <span>{t("Excluded paths (shell globs, comma separated)")}</span>
               <input
@@ -1000,6 +1044,9 @@ export default function App() {
   const [folderOptions, setFolderOptions] = useState<ScanOptions>(() =>
     loadFolderOptions(),
   );
+  const [folderDisplay, setFolderDisplay] = useState<FolderDisplay>(() =>
+    loadFolderDisplay(),
+  );
   const [filterText, setFilterText] = useState("");
   const folderOptionsRef = useRef(folderOptions);
   const [busy, setBusy] = useState(false);
@@ -1115,6 +1162,17 @@ export default function App() {
   }, [folderOptions]);
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        "ccmp.folderDisplay",
+        JSON.stringify(folderDisplay),
+      );
+    } catch {
+      // Persistence is best-effort.
+    }
+  }, [folderDisplay]);
+
+  useEffect(() => {
     ignoreBlankRef.current = ignoreBlank;
   }, [ignoreBlank]);
 
@@ -1142,6 +1200,7 @@ export default function App() {
     textFiltersRef.current = [];
     setFolderOptions(defaultFolderOptions);
     folderOptionsRef.current = defaultFolderOptions;
+    setFolderDisplay(defaultFolderDisplay);
     scheduleDiff();
   }
 
@@ -4104,6 +4163,7 @@ export default function App() {
               onOpenPaths={openFolderPaths}
               onNotice={setNotice}
               onRefresh={refreshFolders}
+              display={folderDisplay}
             />
           ) : (
             <div className="welcome">
@@ -4305,6 +4365,10 @@ export default function App() {
           onTextFilters={applyTextFilterText}
           folders={folderOptions}
           onFolders={updateFolderOptions}
+          folderDisplay={folderDisplay}
+          onFolderDisplay={(patch) =>
+            setFolderDisplay((previous) => ({ ...previous, ...patch }))
+          }
           onReset={resetPreferences}
           onClose={() => setPrefsOpen(false)}
         />

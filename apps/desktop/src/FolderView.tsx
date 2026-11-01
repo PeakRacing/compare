@@ -67,10 +67,42 @@ function formatSize(size: number): string {
   return `${(size / 1024 / 1024 / 1024).toFixed(1)} GB`;
 }
 
-function formatMtime(ms: number): string {
+export interface FolderDisplay {
+  isoDates: boolean;
+  showPermissions: boolean;
+}
+
+export const defaultFolderDisplay: FolderDisplay = {
+  isoDates: false,
+  showPermissions: false,
+};
+
+function pad2(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+export function formatMtime(ms: number, iso: boolean): string {
   if (!ms) return "";
   const date = new Date(ms);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+  if (Number.isNaN(date.getTime())) return "";
+  if (!iso) return date.toLocaleString();
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(
+    date.getDate(),
+  )} ${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(
+    date.getSeconds(),
+  )}`;
+}
+
+export function formatMode(mode: number, isDir: boolean, isLink: boolean): string {
+  if (!mode) return "—";
+  const bits = ["r", "w", "x"];
+  let out = isLink ? "l" : isDir ? "d" : "-";
+  for (let shift = 6; shift >= 0; shift -= 3) {
+    for (let bit = 0; bit < 3; bit += 1) {
+      out += mode & (1 << (shift + 2 - bit)) ? bits[bit] : "-";
+    }
+  }
+  return out;
 }
 
 interface FolderViewProps {
@@ -78,6 +110,7 @@ interface FolderViewProps {
   onOpenPaths(paths: string[]): void;
   onNotice(message: string | null): void;
   onRefresh(): void | Promise<void>;
+  display: FolderDisplay;
 }
 
 type RowState = "same" | "modified" | "new" | "missing" | "error";
@@ -95,6 +128,7 @@ export function FolderView({
   onOpenPaths,
   onNotice,
   onRefresh,
+  display,
 }: FolderViewProps) {
   const { t, tp } = useI18n();
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
@@ -478,6 +512,9 @@ export function FolderView({
           <div className="folder-columns" key={`cols-${root}-${index}`}>
             <span className="folder-column-name">{t("Name")}</span>
             <span className="folder-size">{t("Size")}</span>
+            {display.showPermissions && (
+              <span className="folder-perm">{t("Permissions")}</span>
+            )}
             <span className="folder-mtime">{t("Modified")}</span>
           </div>
         ))}
@@ -522,7 +559,11 @@ export function FolderView({
                         entry
                           ? `${node.path}${node.is_dir ? "/" : ""}\n${formatSize(
                               entry.size,
-                            )}\n${formatMtime(entry.mtime_ms)}`
+                            )}\n${formatMode(
+                              entry.mode,
+                              node.is_dir,
+                              entry.is_symlink,
+                            )}\n${formatMtime(entry.mtime_ms, display.isoDates)}`
                           : `${node.path} (${t("missing here")})`
                       }
                     >
@@ -570,9 +611,18 @@ export function FolderView({
                               {formatSize(entry.size)}
                             </span>
                           )}
+                          {display.showPermissions && (
+                            <span className="folder-perm">
+                              {formatMode(
+                                entry.mode,
+                                node.is_dir,
+                                entry.is_symlink,
+                              )}
+                            </span>
+                          )}
                           {!node.is_dir && (
                             <span className="folder-mtime">
-                              {formatMtime(entry.mtime_ms)}
+                              {formatMtime(entry.mtime_ms, display.isoDates)}
                             </span>
                           )}
                         </>
