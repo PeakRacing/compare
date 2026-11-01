@@ -17,6 +17,36 @@ secondary commands in menus.
 ├ StatusBar ────────────────────────────────────────────┤ 24 px
 ```
 
+## Home composer
+
+The empty pair/triple view is a three-slot composer:
+
+```
+┌ 1 Left · required ┐ ┌ 2 Middle · optional ┐ ┌ 3 Right · 3-way ┐
+│ drop a file here  │ │ drop a file here    │ │ drop a file here│
+│  File…  Folder…   │ │  File…  Folder…     │ │  File…  Folder… │
+└───────────────────┘ └─────────────────────┘ └─────────────────┘
+type locked: File — other slots must match
+[ Compare ]  select 1 more item                       [ Clear ]
+```
+
+- Any slot accepts a click (the whole card) or a drop. Types are detected in
+  the backend (`path_kinds`): `file`, `folder`, `image`, `archive`,
+  `comparison` (`.meldcmp`) and `missing`.
+- The first item locks the family: `file`; `folder`/`archive` (both are tree
+  comparisons and can be mixed); `image` (exactly two slots, the third is
+  disabled). Selecting a mismatched, duplicate, missing or overflowing path
+  keeps the existing slots and shows an inline red message.
+- Two filled slots compare as a pair (gaps are allowed, e.g. slots 1 and 3);
+  three filled slots open the three-way merge in slot order (local, merged,
+  remote). A lone `.meldcmp` loads its saved comparison immediately.
+- Dropping on a specific card fills that slot; dropping elsewhere on the home
+  view fills the first empty slot. Dragging over the window highlights only
+  the card under the pointer.
+- `Compare ▾` items pre-open the matching picker (files/folders may select
+  several at once) and then keep the user in the composer so the remaining
+  slot can be chosen. `New comparison tab` returns to an empty composer.
+
 ## Where commands live
 
 - **Compare ▾** – new file/folder/VC/image comparison, new comparison tab.
@@ -43,7 +73,8 @@ secondary commands in menus.
   message, update/push and commit together.
 - **Image view** – fit, 100 %, zoom, sync and pixel-difference controls in a
   single toolbar; the difference view replaces both panes.
-- **Preferences / Help / New comparison** are modals from the AppBar.
+- **Preferences / Help** are modals from the AppBar; **New comparison** returns
+  to the home composer instead of opening a modal.
 
 ## Responsiveness
 

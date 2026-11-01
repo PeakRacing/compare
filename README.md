@@ -11,7 +11,9 @@ built on a Rust engine with a Tauri 2 + React + CodeMirror 6 frontend.
 > navigation, preferences, syntax and intra-line highlighting, sync points,
 > Meld-style aligned change blocks (gap fillers keep both sides level while
 > scrolling), patch export, recent comparisons, all-pane find, per-pane overview maps,
-> drag-and-drop opening, `.meldcmp` comparison files (load and save),
+> drag-and-drop opening, a three-slot home composer that detects file, folder,
+> image, archive and `.meldcmp` inputs and locks each comparison to one type,
+> `.meldcmp` comparison files (load and save),
 > single-instance window reuse, system/light/dark themes, help/about and a
 > bilingual (English / 简体中文) UI that follows the OS locale are implemented,
 > plus a headless CLI. The desktop shell uses a compact, editor-style layout

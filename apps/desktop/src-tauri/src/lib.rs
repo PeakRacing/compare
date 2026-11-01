@@ -1238,6 +1238,49 @@ fn paths_are_dirs(paths: Vec<String>) -> Vec<bool> {
         .collect()
 }
 
+/// Semantic kind of a path chosen in the home composer.
+#[derive(Serialize)]
+pub struct PathKind {
+    /// Absolute path as given by the caller.
+    pub path: String,
+    /// One of `file`, `folder`, `image`, `archive`, `comparison` or `missing`.
+    pub kind: &'static str,
+}
+
+fn classify_path(path: &str, exists: bool, is_dir: bool) -> &'static str {
+    if !exists {
+        return "missing";
+    }
+    if is_dir {
+        return "folder";
+    }
+    let lower = path.to_ascii_lowercase();
+    if lower.ends_with(".meldcmp") {
+        "comparison"
+    } else if ccmp_archive::is_archive(path) {
+        "archive"
+    } else if is_image_path(path) {
+        "image"
+    } else {
+        "file"
+    }
+}
+
+/// Classify paths for the three-slot home composer.
+#[tauri::command]
+fn path_kinds(paths: Vec<String>) -> Vec<PathKind> {
+    paths
+        .into_iter()
+        .map(|path| {
+            let metadata = std::fs::metadata(&path);
+            let exists = metadata.is_ok();
+            let is_dir = metadata.map(|meta| meta.is_dir()).unwrap_or(false);
+            let kind = classify_path(&path, exists, is_dir);
+            PathKind { path, kind }
+        })
+        .collect()
+}
+
 /// Desktop entry point.
 /// One side of an image comparison.
 #[derive(Serialize)]
@@ -1486,7 +1529,8 @@ pub fn run() {
             launch_spec,
             read_comparison_file,
             write_comparison_file,
-            paths_are_dirs
+            paths_are_dirs,
+            path_kinds
         ])
         .run(tauri::generate_context!())
         .expect("error while running CodeComparison");
@@ -1573,5 +1617,20 @@ mod tests {
         let text = "[Comparison]\ntype = Folder\n";
         assert!(parse_saved_comparison(text).is_err());
         assert!(parse_saved_comparison("[Other]\ntype = File\nuris = file:///C:/a").is_err());
+    }
+
+    #[test]
+    fn classifies_home_composer_paths() {
+        assert_eq!(classify_path("C:\\work", false, false), "missing");
+        assert_eq!(classify_path("C:\\work\\proj", true, true), "folder");
+        assert_eq!(classify_path("C:\\work\\a.TXT", true, false), "file");
+        assert_eq!(classify_path("C:\\work\\a.PNG", true, false), "image");
+        assert_eq!(classify_path("C:\\work\\a.tar.gz", true, false), "archive");
+        assert_eq!(
+            classify_path("C:\\work\\a.MELDCMP", true, false),
+            "comparison"
+        );
+        // A directory keeps priority over a misleading extension.
+        assert_eq!(classify_path("C:\\work\\a.png", true, true), "folder");
     }
 }

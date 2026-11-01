@@ -20,6 +20,7 @@ export type IconName =
   | "monitor"
   | "file"
   | "folder"
+  | "archive"
   | "branch"
   | "image"
   | "wrap"
@@ -101,6 +102,12 @@ const paths: Record<IconName, ReactElement> = {
     </>
   ),
   folder: <path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" />,
+  archive: (
+    <>
+      <rect x="3" y="4" width="18" height="5" rx="1.2" />
+      <path d="M5 9v9a2 2 0 002 2h10a2 2 0 002-2V9M10 13h4" />
+    </>
+  ),
   branch: (
     <>
       <circle cx="6" cy="6" r="2.2" />

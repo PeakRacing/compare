@@ -26,6 +26,13 @@ import { VcView, type VcEntry, type VcStatus } from "./VcView";
 import { ImagePairView, type ImageInfo } from "./ImageView";
 import { PatchDialog } from "./PatchDialog";
 import { HelpDialog } from "./HelpDialog";
+import {
+  HomeComposer,
+  slotFamily,
+  type PickMode,
+  type SlotKind,
+  type SlotValue,
+} from "./HomeComposer";
 import { useI18n } from "./i18n";
 import { Icon } from "./ui/Icon";
 import { IconButton } from "./ui/IconButton";
@@ -961,121 +968,6 @@ function PreferencesDialog({
   );
 }
 
-function NewComparisonDialog({
-  onOpen,
-  onClose,
-}: {
-  onOpen(paths: string[]): void;
-  onClose(): void;
-}) {
-  const { t } = useI18n();
-  const [paths, setPaths] = useState<string[]>(["", ""]);
-
-  function update(index: number, value: string) {
-    setPaths((current) =>
-      current.map((item, itemIndex) => (itemIndex === index ? value : item)),
-    );
-  }
-
-  async function browseFile(index: number) {
-    const picked = await open({ multiple: false, title: t("Choose a file") });
-    if (typeof picked === "string") update(index, picked);
-  }
-
-  async function browseFolder(index: number) {
-    const picked = await open({
-      multiple: false,
-      directory: true,
-      title: t("Choose a folder"),
-    });
-    if (typeof picked === "string") update(index, picked);
-  }
-
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  const filled = paths.filter((path) => path.trim().length > 0);
-
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="prefs-dialog new-dialog"
-        role="dialog"
-        aria-modal="true"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <header className="prefs-head">
-          <strong>{t("New comparison")}</strong>
-          <button onClick={onClose}>{t("Close")}</button>
-        </header>
-        <div className="prefs-body">
-          <section className="prefs-section">
-            <h4>{t("Paths to compare")}</h4>
-            {paths.map((path, index) => (
-              <div className="new-row" key={index}>
-                <input
-                  type="text"
-                  value={path}
-                  placeholder={
-                    index === 0
-                      ? t("First file or folder")
-                      : index === 1
-                        ? t("Second file or folder")
-                        : t("Third file (3-way merge)")
-                  }
-                  onChange={(event) => update(index, event.target.value)}
-                />
-                <button onClick={() => void browseFile(index)}>{t("File…")}</button>
-                <button onClick={() => void browseFolder(index)}>{t("Folder…")}</button>
-                {paths.length === 3 && (
-                  <button
-                    onClick={() =>
-                      setPaths((current) => current.slice(0, 2))
-                    }
-                  >
-                    −
-                  </button>
-                )}
-              </div>
-            ))}
-            {paths.length === 2 && (
-              <button
-                className="new-add"
-                onClick={() => setPaths((current) => [...current, ""])}
-              >
-                {t("+ Add third path (3-way)")}
-              </button>
-            )}
-            <p className="prefs-hint">
-              {t(
-                "Two paths compare side by side; folders compare recursively; three paths open a three-way merge.",
-              )}
-            </p>
-          </section>
-        </div>
-        <footer className="prefs-foot">
-          <button
-            disabled={filled.length < 2}
-            onClick={() => {
-              onOpen(filled);
-              onClose();
-            }}
-          >
-            {t("Compare")}
-          </button>
-          <span className="prefs-spacer" />
-          <button onClick={onClose}>{t("Cancel")}</button>
-        </footer>
-      </div>
-    </div>
-  );
-}
-
 export default function App() {
   const { t, tp } = useI18n();
   const [mode, setMode] = useState<Mode>("pair");
@@ -1142,7 +1034,19 @@ export default function App() {
   );
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [newOpen, setNewOpen] = useState(false);
+  const [composeSlots, setComposeSlots] = useState<(SlotValue | null)[]>([
+    null,
+    null,
+    null,
+  ]);
+  const [composeError, setComposeError] = useState<string | null>(null);
+  const [composeDragSlot, setComposeDragSlot] = useState<number | null>(null);
+  const [composeBusy, setComposeBusy] = useState(false);
+  const composeSlotsRef = useRef<(SlotValue | null)[]>([null, null, null]);
+  composeSlotsRef.current = composeSlots;
+  const homeVisible = !pair && !triple && (mode === "pair" || mode === "triple");
+  const homeVisibleRef = useRef(homeVisible);
+  homeVisibleRef.current = homeVisible;
   const [folderOptionsOpen, setFolderOptionsOpen] = useState(false);
   const [closePromptDocs, setClosePromptDocs] = useState<DocView[]>([]);
   const [askPrompt, setAskPrompt] = useState<AskPrompt | null>(null);
@@ -1655,6 +1559,7 @@ export default function App() {
     setVc(null);
     setImages(null);
     setMode("pair");
+    clearCompose();
     setLeftPath(null);
     setRightPath(null);
     setLocalPath(null);
@@ -2135,6 +2040,256 @@ export default function App() {
       setVcBusy(false);
     }
   }
+
+  function composeFamily(): ReturnType<typeof slotFamily> | null {
+    const first = composeSlotsRef.current.find(
+      (slot): slot is SlotValue => slot !== null,
+    );
+    return first ? slotFamily(first.kind) : null;
+  }
+
+  async function classifyComposePaths(paths: string[]): Promise<SlotValue[]> {
+    const classified = await invoke<{ path: string; kind: string }[]>("path_kinds", {
+      paths,
+    });
+    return classified.map((entry) => ({
+      path: entry.path,
+      name: baseName(entry.path),
+      kind: entry.kind as SlotKind,
+    }));
+  }
+
+  function familyLabel(family: ReturnType<typeof slotFamily>): string {
+    if (family === "tree") return t("Folder or archive");
+    if (family === "image") return t("Image");
+    if (family === "comparison") return t("Comparison file");
+    return t("File");
+  }
+
+  async function assignComposePaths(start: number | null, paths: string[]) {
+    if (paths.length === 0) return;
+    setComposeError(null);
+    if (paths.length > 3) {
+      setComposeError(t("Pick at most three items"));
+      return;
+    }
+    let incoming: SlotValue[];
+    try {
+      incoming = await classifyComposePaths(paths);
+    } catch (err) {
+      setComposeError(String(err));
+      return;
+    }
+    if (incoming.some((slot) => slot.kind === "comparison")) {
+      if (incoming.length !== 1) {
+        setComposeError(t("A comparison file cannot be mixed with other items"));
+        return;
+      }
+      const notes: string[] = [];
+      await applySavedComparison(incoming[0].path, notes);
+      setNotice(notes.join(" · ") || null);
+      clearCompose();
+      return;
+    }
+    if (incoming.some((slot) => slot.kind === "missing")) {
+      const missing = incoming.find((slot) => slot.kind === "missing");
+      setComposeError(t("File not found: {path}", { path: missing?.path ?? "" }));
+      return;
+    }
+    const incomingFamily = slotFamily(incoming[0].kind);
+    if (incoming.some((slot) => slotFamily(slot.kind) !== incomingFamily)) {
+      setComposeError(t("Pick items of the same kind"));
+      return;
+    }
+    if (incomingFamily === "image" && incoming.length > 2) {
+      setComposeError(t("Image comparisons need exactly two images"));
+      return;
+    }
+    const current = composeSlotsRef.current;
+    const currentFamily = composeFamily();
+    if (currentFamily && currentFamily !== incomingFamily) {
+      setComposeError(
+        t("The selected type is {kind}; the other slots must match", {
+          kind: familyLabel(currentFamily),
+        }),
+      );
+      return;
+    }
+    const target = start ?? current.findIndex((slot) => slot === null);
+    if (target < 0) {
+      setComposeError(t("All three slots are full; remove one first"));
+      return;
+    }
+    if (currentFamily === "image" && target === 2) {
+      setComposeError(t("Image comparisons use two slots"));
+      return;
+    }
+    if (target + incoming.length > 3) {
+      setComposeError(t("Not enough empty slots for these items"));
+      return;
+    }
+    const overwritten = new Set<number>();
+    for (let offset = 0; offset < incoming.length; offset += 1) {
+      overwritten.add(target + offset);
+    }
+    const seen = new Set<string>();
+    current.forEach((slot, index) => {
+      if (slot && !overwritten.has(index)) seen.add(slot.path.toLowerCase());
+    });
+    for (const slot of incoming) {
+      const key = slot.path.toLowerCase();
+      if (seen.has(key)) {
+        setComposeError(t("That item is already in another slot"));
+        return;
+      }
+      seen.add(key);
+    }
+    const next = [...current];
+    incoming.forEach((slot, offset) => {
+      next[target + offset] = slot;
+    });
+    if (
+      slotFamily(incoming[0].kind) === "image" &&
+      next.filter(Boolean).length > 2
+    ) {
+      setComposeError(t("Image comparisons use two slots"));
+      return;
+    }
+    setComposeSlots(next);
+    setComposeError(null);
+  }
+
+  function clearCompose() {
+    setComposeSlots([null, null, null]);
+    setComposeError(null);
+    setComposeDragSlot(null);
+  }
+
+  function removeComposeSlot(index: number) {
+    setComposeSlots((current) =>
+      current.map((slot, slotIndex) => (slotIndex === index ? null : slot)),
+    );
+    setComposeError(null);
+  }
+
+  async function pickComposeSlot(index: number, mode: PickMode) {
+    const family = composeFamily();
+    if (family === "image" && index === 2) {
+      setComposeError(t("Image comparisons use two slots"));
+      return;
+    }
+    const directory = family === "tree" || (family === null && mode === "folder");
+    const picked = await open({
+      multiple: false,
+      directory,
+      filters:
+        !directory && family === "image"
+          ? [
+              {
+                name: t("Images"),
+                extensions: [
+                  "png",
+                  "jpg",
+                  "jpeg",
+                  "gif",
+                  "webp",
+                  "bmp",
+                  "tif",
+                  "tiff",
+                  "ico",
+                ],
+              },
+            ]
+          : undefined,
+      title: directory ? t("Choose a folder") : t("Choose a file"),
+    });
+    if (typeof picked === "string") {
+      await assignComposePaths(index, [picked]);
+    }
+  }
+
+  async function openComposed() {
+    const slots = composeSlotsRef.current;
+    const ordered = slots.filter((slot): slot is SlotValue => slot !== null);
+    if (ordered.length < 2) {
+      setComposeError(t("Select at least two items"));
+      return;
+    }
+    if (!slots[0]) {
+      setComposeError(t("Fill the left slot first"));
+      return;
+    }
+    const family = slotFamily(ordered[0].kind);
+    if (ordered.some((slot) => slotFamily(slot.kind) !== family)) {
+      setComposeError(t("Pick items of the same kind"));
+      return;
+    }
+    if (family === "image" && ordered.length !== 2) {
+      setComposeError(t("Image comparisons need exactly two images"));
+      return;
+    }
+    const paths = ordered.map((slot) => slot.path);
+    setComposeBusy(true);
+    setComposeError(null);
+    try {
+      if (family === "tree") {
+        await scanFolders(paths, folderOptionsRef.current);
+      } else if (family === "image") {
+        await openImages(paths[0], paths[1]);
+      } else if (paths.length === 3) {
+        await openTriple(paths[0], paths[1], paths[2]);
+      } else {
+        await openPaths(paths[0], paths[1]);
+      }
+    } finally {
+      setComposeBusy(false);
+    }
+  }
+
+  async function startComposePick(kind: "file" | "folder" | "image") {
+    await newComparison();
+    const picked = await open({
+      multiple: kind !== "image",
+      directory: kind === "folder",
+      filters:
+        kind === "image"
+          ? [
+              {
+                name: t("Images"),
+                extensions: [
+                  "png",
+                  "jpg",
+                  "jpeg",
+                  "gif",
+                  "webp",
+                  "bmp",
+                  "tif",
+                  "tiff",
+                  "ico",
+                ],
+              },
+            ]
+          : undefined,
+      title:
+        kind === "folder"
+          ? t("Choose folders")
+          : kind === "image"
+            ? t("Choose images")
+            : t("Choose files"),
+    });
+    if (typeof picked === "string") {
+      await assignComposePaths(0, [picked]);
+    } else if (Array.isArray(picked)) {
+      await assignComposePaths(0, picked);
+    }
+  }
+
+  const composeDropRef = useRef<(index: number | null, paths: string[]) => void>(
+    () => {},
+  );
+  composeDropRef.current = (index, paths) => {
+    void assignComposePaths(index, paths);
+  };
 
   async function refreshVc() {
     if (!vc) return;
@@ -3268,16 +3423,41 @@ export default function App() {
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let disposed = false;
+    function slotAt(position: { toLogical(scale: number): { x: number; y: number } }) {
+      try {
+        const point = position.toLogical(window.devicePixelRatio);
+        const target = document.elementFromPoint(point.x, point.y);
+        const card = target?.closest("[data-home-slot]");
+        if (!card) return null;
+        const index = Number(card.getAttribute("data-home-slot"));
+        return Number.isInteger(index) ? index : null;
+      } catch {
+        return null;
+      }
+    }
     void getCurrentWindow()
       .onDragDropEvent((event) => {
         const payload = event.payload;
         if (payload.type === "enter" || payload.type === "over") {
-          setDropActive(true);
+          if (homeVisibleRef.current) {
+            setDropActive(false);
+            setComposeDragSlot(slotAt(payload.position));
+          } else {
+            setDropActive(true);
+            setComposeDragSlot(null);
+          }
         } else if (payload.type === "drop") {
+          const target = homeVisibleRef.current ? slotAt(payload.position) : null;
           setDropActive(false);
-          void openDroppedPaths(payload.paths);
+          setComposeDragSlot(null);
+          if (homeVisibleRef.current) {
+            composeDropRef.current(target, payload.paths);
+          } else {
+            void openDroppedPaths(payload.paths);
+          }
         } else {
           setDropActive(false);
+          setComposeDragSlot(null);
         }
       })
       .then((stop) => {
@@ -3306,6 +3486,23 @@ export default function App() {
       vc: openVc as (...args: never[]) => unknown,
       images: openImages as (...args: never[]) => unknown,
       drop: openDroppedPaths as (...args: never[]) => unknown,
+    };
+    (
+      window as unknown as {
+        __ccmpCompose?: {
+          set(index: number, path: string): Promise<void>;
+          drop(index: number | null, paths: string[]): Promise<void>;
+          open(): Promise<void>;
+          clear(): void;
+          slots(): (SlotValue | null)[];
+        };
+      }
+    ).__ccmpCompose = {
+      set: (index, path) => assignComposePaths(index, [path]),
+      drop: (index, paths) => assignComposePaths(index, paths),
+      open: openComposed,
+      clear: clearCompose,
+      slots: () => composeSlotsRef.current,
     };
   });
 
@@ -3680,13 +3877,11 @@ export default function App() {
               { id: "new", label: t("New comparison tab"), icon: "plus" },
             ]}
             onSelect={(id) => {
-              if (id === "files" || id === "new") void newComparison();
-              else if (id === "folders") void openFolders(2);
+              if (id === "files") void startComposePick("file");
+              else if (id === "folders") void startComposePick("folder");
               else if (id === "vc") void openVc();
-              else if (id === "images") {
-                setMode("image");
-                setImages(null);
-              }
+              else if (id === "images") void startComposePick("image");
+              else if (id === "new") void newComparison();
             }}
           />
           <Menu
@@ -4466,53 +4661,16 @@ export default function App() {
               )}
             </>
           ) : (
-            <div className="welcome home">
-              <span className="welcome-mark">
-                <Icon name="diff" size={30} />
-              </span>
-              <h1>{busy ? t("Comparing…") : t("Compare anything.")}</h1>
-              <p>
-                {t(
-                  "Pick two files, folders or images, or merge three versions side by side.",
-                )}
-              </p>
-              <div className="welcome-actions">
-                <button
-                  className="btn-primary"
-                  onClick={() => setNewOpen(true)}
-                >
-                  <Icon name="plus" size={15} />
-                  {t("New comparison…")}
-                </button>
-                <button
-                  className="text-button"
-                  onClick={() => void openFolders(2)}
-                >
-                  <Icon name="folder" size={15} />
-                  {t("Compare folders…")}
-                </button>
-                <button
-                  className="text-button"
-                  onClick={() => void openVc()}
-                >
-                  <Icon name="branch" size={15} />
-                  {t("Version control")}
-                </button>
-                <button
-                  className="text-button"
-                  onClick={() => {
-                    setMode("image");
-                    setImages(null);
-                  }}
-                >
-                  <Icon name="image" size={15} />
-                  {t("Compare images…")}
-                </button>
-              </div>
-              <p className="hint">
-                {t("Rust diff engine · Tauri shell · CodeMirror 6 rendering")}
-              </p>
-            </div>
+            <HomeComposer
+              slots={composeSlots}
+              dragSlot={composeDragSlot}
+              error={composeError}
+              busy={busy || composeBusy}
+              onPick={(index, mode) => void pickComposeSlot(index, mode)}
+              onRemove={removeComposeSlot}
+              onClear={clearCompose}
+              onOpen={() => void openComposed()}
+            />
           )}
         </main>
       )}
@@ -4662,12 +4820,6 @@ export default function App() {
         <div className="drop-overlay" aria-hidden="true">
           <div className="drop-card">{t("Drop files or folders to compare")}</div>
         </div>
-      )}
-      {newOpen && (
-        <NewComparisonDialog
-          onOpen={(paths) => void openDroppedPaths(paths)}
-          onClose={() => setNewOpen(false)}
-        />
       )}
       {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
       {prefsOpen && (
