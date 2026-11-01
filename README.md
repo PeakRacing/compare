@@ -13,8 +13,9 @@ built on a Rust engine with a Tauri 2 + React + CodeMirror 6 frontend.
 > drag-and-drop opening, `.meldcmp` comparison files (load and save),
 > single-instance window reuse, system/light/dark themes, help/about and a
 > bilingual (English / 简体中文) UI that follows the OS locale are implemented,
-> plus a headless CLI. Remaining parity gaps (VC unstage UI, packaged
-> macOS/Linux CI artifacts) are tracked in [docs/parity.md](docs/parity.md).
+> plus a headless CLI. Remaining parity gaps (VC unstage UI, first green
+> run of the three-OS bundle workflow) are tracked in
+> [docs/parity.md](docs/parity.md).
 
 ## Why
 
@@ -34,7 +35,8 @@ result, 44 MB RSS, 15.3 MB executable. See [docs/perf.md](docs/perf.md).
 ## Requirements
 
 - Rust 1.85+ with a platform linker (MSVC on Windows), Node.js 22+ and npm.
-- Linux: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev`, `patchelf`.
+- Linux: `build-essential`, `libssl-dev`, `libwebkit2gtk-4.1-dev`,
+  `libgtk-3-dev`, `librsvg2-dev`, `patchelf`.
 
 ## Quick start
 
@@ -56,7 +58,12 @@ npm run tauri dev
 
 Production build: `cd apps/desktop && npm run tauri build`. On Windows this
 writes a portable executable to `target/release/codecomparison.exe` and an
-NSIS installer to `target/release/bundle/nsis/` (4.21 MiB).
+NSIS installer to `target/release/bundle/nsis/` (4.21 MiB). On Linux and macOS
+the platform config in `apps/desktop/src-tauri/tauri.linux.conf.json` /
+`tauri.macos.conf.json` selects AppImage + deb and dmg + app bundles.
+`.github/workflows/bundle.yml` builds those bundles on all three operating
+systems (run manually or on a `v*` tag) and uploads them as workflow
+artifacts.
 
 ## Layout
 
