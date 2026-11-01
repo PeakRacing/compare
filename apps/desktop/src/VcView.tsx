@@ -11,6 +11,7 @@ export type VcEntry = {
   path: string;
   old_path: string | null;
   state: string;
+  staged: boolean;
 };
 
 export type VcCapabilities = {
@@ -194,6 +195,14 @@ export function VcView({
                 </button>
               ) : (
                 <>
+                  {status.capabilities.unstage && entry.staged && (
+                    <button
+                      disabled={busy}
+                      onClick={() => onAction("unstage", entry)}
+                    >
+                      {t("Unstage")}
+                    </button>
+                  )}
                   <button
                     disabled={busy || !status.capabilities.discard}
                     onClick={() => onAction("discard", entry)}

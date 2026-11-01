@@ -323,6 +323,7 @@ export const zh: Record<string, string> = {
   "Compare": "比较",
   "Resolve": "解决",
   "Add": "添加",
+  "Unstage": "取消暂存",
   "Remove": "移除",
   "Discard": "放弃更改",
   "Refresh": "刷新",

@@ -84,6 +84,8 @@ pub struct VcEntry {
     pub old_path: Option<String>,
     /// State of the path.
     pub state: EntryState,
+    /// Whether the change is staged in an index (Git).
+    pub staged: bool,
 }
 
 /// Operations an adapter supports.
@@ -340,6 +342,7 @@ fn git_status(root: &Path) -> Result<VcStatus, VcError> {
             path: path.replace('\\', "/"),
             old_path: old_path.map(|old| old.replace('\\', "/")),
             state,
+            staged: matches!(x, 'M' | 'A' | 'R' | 'C' | 'D' | 'U' | 'T'),
         });
     }
     entries.sort_by(|left, right| left.path.cmp(&right.path));
@@ -533,6 +536,7 @@ pub(crate) fn parse_hg_status(raw: &str) -> Vec<VcEntry> {
             path: path.replace('\\', "/"),
             old_path: None,
             state,
+            staged: false,
         });
     }
     entries.sort_by(|left, right| left.path.cmp(&right.path));
@@ -591,6 +595,7 @@ pub(crate) fn parse_svn_status(raw: &str) -> Vec<VcEntry> {
             path: path.replace('\\', "/"),
             old_path: None,
             state,
+            staged: false,
         });
     }
     entries.sort_by(|left, right| left.path.cmp(&right.path));
@@ -628,6 +633,7 @@ pub(crate) fn parse_bzr_status(raw: &str) -> Vec<VcEntry> {
                     path: path.replace('\\', "/"),
                     old_path: None,
                     state: EntryState::Unversioned,
+                    staged: false,
                 });
             }
             continue;
@@ -647,6 +653,7 @@ pub(crate) fn parse_bzr_status(raw: &str) -> Vec<VcEntry> {
             path: path.replace('\\', "/"),
             old_path: None,
             state,
+            staged: false,
         });
     }
     entries.sort_by(|left, right| left.path.cmp(&right.path));
@@ -691,6 +698,7 @@ pub(crate) fn parse_darcs_status(raw: &str) -> Vec<VcEntry> {
             path: path.replace('\\', "/"),
             old_path: None,
             state,
+            staged: false,
         });
     }
     entries.sort_by(|left, right| left.path.cmp(&right.path));
@@ -745,6 +753,7 @@ pub(crate) fn parse_cvs_status(raw: &str) -> Vec<VcEntry> {
             path: path.replace('\\', "/"),
             old_path: None,
             state,
+            staged: false,
         });
     }
     entries.sort_by(|left, right| left.path.cmp(&right.path));
