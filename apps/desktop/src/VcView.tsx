@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useI18n } from "./i18n";
 
 type CommandResult = {
   success: boolean;
@@ -53,6 +54,7 @@ export function VcView({
   onCompare,
   onCommit,
 }: Props) {
+  const { t } = useI18n();
   const [selected, setSelected] = useState<string | null>(null);
   const [showModified, setShowModified] = useState(true);
   const [showNew, setShowNew] = useState(true);
@@ -72,14 +74,14 @@ export function VcView({
         command,
       });
       setResult({
-        title: command === "update" ? "Update" : "Push",
+        title: command === "update" ? t("Update") : t("Push"),
         success: output.success,
-        output: output.output || "(no output)",
+        output: output.output || t("(no output)"),
       });
       if (output.success) onRefresh();
     } catch (error) {
       setResult({
-        title: command === "update" ? "Update" : "Push",
+        title: command === "update" ? t("Update") : t("Push"),
         success: false,
         output: String(error),
       });
@@ -110,7 +112,7 @@ export function VcView({
             checked={showModified}
             onChange={(event) => setShowModified(event.target.checked)}
           />
-          modified
+          {t("modified")}
         </label>
         <label className="folder-option">
           <input
@@ -118,7 +120,7 @@ export function VcView({
             checked={showNew}
             onChange={(event) => setShowNew(event.target.checked)}
           />
-          new
+          {t("new")}
         </label>
         <label className="folder-option">
           <input
@@ -126,10 +128,14 @@ export function VcView({
             checked={showConflicts}
             onChange={(event) => setShowConflicts(event.target.checked)}
           />
-          conflicts
+          {t("conflicts")}
         </label>
         <span className="vc-count">
-          {entries.length} of {status.entries.length} entries · {status.elapsed_ms} ms
+          {t("{shown} of {total} entries", {
+            shown: entries.length,
+            total: status.entries.length,
+          })}{" "}
+          · {status.elapsed_ms} ms
         </span>
       </div>
 
@@ -150,27 +156,27 @@ export function VcView({
             </span>
             <span className="vc-actions">
               <button disabled={busy} onClick={() => onCompare(entry)}>
-                Compare
+                {t("Compare")}
               </button>
               {entry.state === "conflict" ? (
                 <button disabled={busy} onClick={() => onAction("add", entry)}>
-                  Resolve
+                  {t("Resolve")}
                 </button>
               ) : entry.state === "new" || entry.state === "unversioned" ? (
                 <button disabled={busy} onClick={() => onAction("add", entry)}>
-                  Add
+                  {t("Add")}
                 </button>
               ) : entry.state === "missing" ? (
                 <button disabled={busy} onClick={() => onAction("remove", entry)}>
-                  Remove
+                  {t("Remove")}
                 </button>
               ) : (
                 <>
                   <button disabled={busy} onClick={() => onAction("discard", entry)}>
-                    Discard
+                    {t("Discard")}
                   </button>
                   <button disabled={busy} onClick={() => onAction("remove", entry)}>
-                    Remove
+                    {t("Remove")}
                   </button>
                 </>
               )}
@@ -178,33 +184,35 @@ export function VcView({
           </div>
         ))}
         {entries.length === 0 && (
-          <div className="vc-empty">No changes match the current filters.</div>
+          <div className="vc-empty">{t("No changes match the current filters.")}</div>
         )}
       </div>
 
       <div className="vc-commit">
         <textarea
           value={message}
-          placeholder="Commit message"
+          placeholder={t("Commit message")}
           onChange={(event) => onMessage(event.target.value)}
         />
         <div className="vc-commit-actions">
-          <span className="vc-selected">{selectedEntry?.path ?? "no file selected"}</span>
+          <span className="vc-selected">
+            {selectedEntry?.path ?? t("no file selected")}
+          </span>
           <button disabled={busy || running} onClick={onRefresh}>
-            Refresh
+            {t("Refresh")}
           </button>
           <button disabled={busy || running} onClick={() => void runCommand("update")}>
-            Update…
+            {t("Update…")}
           </button>
           <button disabled={busy || running} onClick={() => void runCommand("push")}>
-            Push…
+            {t("Push…")}
           </button>
           <button
             className="primary"
             disabled={busy || message.trim().length === 0}
             onClick={onCommit}
           >
-            Commit
+            {t("Commit")}
           </button>
         </div>
       </div>
@@ -218,9 +226,9 @@ export function VcView({
           >
             <header className="prefs-head">
               <strong>
-                {result.title} {result.success ? "succeeded" : "failed"}
+                {result.title} {result.success ? t("succeeded") : t("failed")}
               </strong>
-              <button onClick={() => setResult(null)}>Close</button>
+              <button onClick={() => setResult(null)}>{t("Close")}</button>
             </header>
             <div className="prefs-body">
               <pre className="vc-command-output">{result.output}</pre>

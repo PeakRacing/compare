@@ -20,6 +20,7 @@ import { FolderView, type FolderSummary } from "./FolderView";
 import { VcView, type VcEntry, type VcStatus } from "./VcView";
 import { ImagePairView, type ImageInfo } from "./ImageView";
 import { PatchDialog } from "./PatchDialog";
+import { useI18n } from "./i18n";
 
 type ScanOptions = {
   ignore_case: boolean;
@@ -100,9 +101,11 @@ import {
   computeInlineMarks,
   defaultViewOptions,
   editableCompartment,
+  editorPhrases,
   languageCompartment,
   loadLanguageFor,
   paneExtensions,
+  phrasesCompartment,
   setCharMarks,
   setFindMarks,
   setHighlights,
@@ -379,6 +382,7 @@ function DiffPane({
   onFocus,
   onCursor,
 }: PaneProps) {
+  const { t, locale } = useI18n();
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const suppressEdits = useRef(false);
@@ -399,7 +403,7 @@ function DiffPane({
       state: EditorState.create({
         doc: doc.text,
         extensions: [
-          ...paneExtensions(doc.readonly, viewOptionsRef.current),
+          ...paneExtensions(doc.readonly, viewOptionsRef.current, locale),
           history(),
           search({ top: true }),
           keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap]),
@@ -451,6 +455,15 @@ function DiffPane({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc?.path, doc?.docId]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !doc) return;
+    view.dispatch({
+      effects: phrasesCompartment.reconfigure(editorPhrases(locale)),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locale, doc?.docId]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -511,7 +524,7 @@ function DiffPane({
       {overview.length > 0 && (
         <div
           className="pane-overview"
-          title="Change overview — click to jump"
+          title={t("Change overview — click to jump")}
           onMouseDown={(event) => {
             const rect = event.currentTarget.getBoundingClientRect();
             if (rect.height <= 0) return;
@@ -559,6 +572,7 @@ function PreferencesDialog({
   onReset,
   onClose,
 }: PreferencesProps) {
+  const { t, localePref, setLocalePref } = useI18n();
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -596,7 +610,7 @@ function PreferencesDialog({
       <div
         className="prefs-dialog"
         role="dialog"
-        aria-label="Preferences"
+        aria-label={t("Preferences")}
         onKeyDown={(event) => {
           if (event.key !== "Tab") return;
           const root = event.currentTarget;
@@ -619,19 +633,35 @@ function PreferencesDialog({
         }}
       >
         <header className="patch-head">
-          <strong>Preferences</strong>
-          <button onClick={onClose}>Close</button>
+          <strong>{t("Preferences")}</strong>
+          <button onClick={onClose}>{t("Close")}</button>
         </header>
         <div className="prefs-body">
           <section>
-            <h4>Editor</h4>
+            <h4>{t("Language")}</h4>
+            <label className="prefs-row">
+              <span>{t("Interface language")}</span>
+              <select
+                value={localePref}
+                onChange={(event) =>
+                  setLocalePref(event.target.value as "system" | "en" | "zh-CN")
+                }
+              >
+                <option value="system">{t("Follow system")}</option>
+                <option value="en">English</option>
+                <option value="zh-CN">简体中文</option>
+              </select>
+            </label>
+          </section>
+          <section>
+            <h4>{t("Editor")}</h4>
             <label className="prefs-row">
               <input
                 type="checkbox"
                 checked={view.wrap}
                 onChange={(event) => onView({ wrap: event.target.checked })}
               />
-              Wrap long lines
+              {t("Wrap long lines")}
             </label>
             <label className="prefs-row">
               <input
@@ -641,7 +671,7 @@ function PreferencesDialog({
                   onView({ lineNumbers: event.target.checked })
                 }
               />
-              Show line numbers
+              {t("Show line numbers")}
             </label>
             <label className="prefs-row">
               <input
@@ -649,7 +679,7 @@ function PreferencesDialog({
                 checked={view.activeLine}
                 onChange={(event) => onView({ activeLine: event.target.checked })}
               />
-              Highlight the current line
+              {t("Highlight the current line")}
             </label>
             <label className="prefs-row">
               <input
@@ -657,10 +687,10 @@ function PreferencesDialog({
                 checked={view.whitespace}
                 onChange={(event) => onView({ whitespace: event.target.checked })}
               />
-              Show whitespace
+              {t("Show whitespace")}
             </label>
             <label className="prefs-row">
-              <span>Font size</span>
+              <span>{t("Font size")}</span>
               <input
                 type="range"
                 min={10}
@@ -673,7 +703,7 @@ function PreferencesDialog({
               <span className="prefs-value">{view.fontSize}px</span>
             </label>
             <label className="prefs-row">
-              <span>Tab width</span>
+              <span>{t("Tab width")}</span>
               <select
                 value={view.tabSize}
                 onChange={(event) =>
@@ -689,21 +719,21 @@ function PreferencesDialog({
             </label>
           </section>
           <section>
-            <h4>Comparison</h4>
+            <h4>{t("Comparison")}</h4>
             <label className="prefs-row">
               <input
                 type="checkbox"
                 checked={ignoreBlank}
                 onChange={(event) => onIgnoreBlank(event.target.checked)}
               />
-              Ignore blank lines
+              {t("Ignore blank lines")}
             </label>
             <label className="prefs-row prefs-stack">
-              <span>Text filters (regular expressions, comma separated)</span>
+              <span>{t("Text filters (regular expressions, comma separated)")}</span>
               <input
                 type="text"
                 value={filtersDraft}
-                placeholder="e.g. \d+, ^\s*#"
+                placeholder={t('e.g. \\d+, ^\\s*#')}
                 onChange={(event) => setFiltersDraft(event.target.value)}
                 onBlur={commitFilters}
                 onKeyDown={(event) => {
@@ -713,7 +743,7 @@ function PreferencesDialog({
             </label>
           </section>
           <section>
-            <h4>Folders</h4>
+            <h4>{t("Folders")}</h4>
             <label className="prefs-row">
               <input
                 type="checkbox"
@@ -722,7 +752,7 @@ function PreferencesDialog({
                   onFolders({ ignore_case: event.target.checked })
                 }
               />
-              Ignore file name case
+              {t("Ignore file name case")}
             </label>
             <label className="prefs-row">
               <input
@@ -732,7 +762,7 @@ function PreferencesDialog({
                   onFolders({ ignore_symlinks: event.target.checked })
                 }
               />
-              Ignore symbolic links
+              {t("Ignore symbolic links")}
             </label>
             <label className="prefs-row">
               <input
@@ -740,14 +770,14 @@ function PreferencesDialog({
                 checked={folders.shallow}
                 onChange={(event) => onFolders({ shallow: event.target.checked })}
               />
-              Compare top-level entries only
+              {t("Compare top-level entries only")}
             </label>
             <label className="prefs-row prefs-stack">
-              <span>Excluded paths (shell globs, comma separated)</span>
+              <span>{t("Excluded paths (shell globs, comma separated)")}</span>
               <input
                 type="text"
                 value={excludesDraft}
-                placeholder="e.g. *.log, build, .git"
+                placeholder={t("e.g. *.log, build, .git")}
                 onChange={(event) => setExcludesDraft(event.target.value)}
                 onBlur={commitExcludes}
                 onKeyDown={(event) => {
@@ -756,14 +786,14 @@ function PreferencesDialog({
               />
             </label>
             <p className="prefs-hint">
-              Folder settings apply on the next refresh or scan.
+              {t("Folder settings apply on the next refresh or scan.")}
             </p>
           </section>
         </div>
         <footer className="prefs-foot">
-          <button onClick={onReset}>Reset to defaults</button>
+          <button onClick={onReset}>{t("Reset to defaults")}</button>
           <span className="prefs-spacer" />
-          <button onClick={onClose}>Done</button>
+          <button onClick={onClose}>{t("Done")}</button>
         </footer>
       </div>
     </div>
@@ -777,6 +807,7 @@ function NewComparisonDialog({
   onOpen(paths: string[]): void;
   onClose(): void;
 }) {
+  const { t } = useI18n();
   const [paths, setPaths] = useState<string[]>(["", ""]);
 
   function update(index: number, value: string) {
@@ -786,7 +817,7 @@ function NewComparisonDialog({
   }
 
   async function browseFile(index: number) {
-    const picked = await open({ multiple: false, title: "Choose a file" });
+    const picked = await open({ multiple: false, title: t("Choose a file") });
     if (typeof picked === "string") update(index, picked);
   }
 
@@ -794,7 +825,7 @@ function NewComparisonDialog({
     const picked = await open({
       multiple: false,
       directory: true,
-      title: "Choose a folder",
+      title: t("Choose a folder"),
     });
     if (typeof picked === "string") update(index, picked);
   }
@@ -818,12 +849,12 @@ function NewComparisonDialog({
         onClick={(event) => event.stopPropagation()}
       >
         <header className="prefs-head">
-          <strong>New comparison</strong>
-          <button onClick={onClose}>Close</button>
+          <strong>{t("New comparison")}</strong>
+          <button onClick={onClose}>{t("Close")}</button>
         </header>
         <div className="prefs-body">
           <section className="prefs-section">
-            <h4>Paths to compare</h4>
+            <h4>{t("Paths to compare")}</h4>
             {paths.map((path, index) => (
               <div className="new-row" key={index}>
                 <input
@@ -831,15 +862,15 @@ function NewComparisonDialog({
                   value={path}
                   placeholder={
                     index === 0
-                      ? "First file or folder"
+                      ? t("First file or folder")
                       : index === 1
-                        ? "Second file or folder"
-                        : "Third file (3-way merge)"
+                        ? t("Second file or folder")
+                        : t("Third file (3-way merge)")
                   }
                   onChange={(event) => update(index, event.target.value)}
                 />
-                <button onClick={() => void browseFile(index)}>File…</button>
-                <button onClick={() => void browseFolder(index)}>Folder…</button>
+                <button onClick={() => void browseFile(index)}>{t("File…")}</button>
+                <button onClick={() => void browseFolder(index)}>{t("Folder…")}</button>
                 {paths.length === 3 && (
                   <button
                     onClick={() =>
@@ -856,12 +887,13 @@ function NewComparisonDialog({
                 className="new-add"
                 onClick={() => setPaths((current) => [...current, ""])}
               >
-                + Add third path (3-way)
+                {t("+ Add third path (3-way)")}
               </button>
             )}
             <p className="prefs-hint">
-              Two paths compare side by side; folders compare recursively; three
-              paths open a three-way merge.
+              {t(
+                "Two paths compare side by side; folders compare recursively; three paths open a three-way merge.",
+              )}
             </p>
           </section>
         </div>
@@ -873,10 +905,10 @@ function NewComparisonDialog({
               onClose();
             }}
           >
-            Compare
+            {t("Compare")}
           </button>
           <span className="prefs-spacer" />
-          <button onClick={onClose}>Cancel</button>
+          <button onClick={onClose}>{t("Cancel")}</button>
         </footer>
       </div>
     </div>
@@ -884,6 +916,7 @@ function NewComparisonDialog({
 }
 
 export default function App() {
+  const { t, tp } = useI18n();
   const [mode, setMode] = useState<Mode>("pair");
   const [leftPath, setLeftPath] = useState<string | null>(null);
   const [rightPath, setRightPath] = useState<string | null>(null);
@@ -1179,7 +1212,7 @@ export default function App() {
     setClosePromptDocs([]);
     void getCurrentWindow()
       .destroy()
-      .catch((err) => setError(String(err)));
+      .catch((err) => fail(err));
   }
 
   function docsList(): DocView[] {
@@ -1209,7 +1242,7 @@ export default function App() {
     if (mode === "image" && images) {
       return `${baseName(images.left.path)} ↔ ${baseName(images.right.path)}`;
     }
-    return "New comparison";
+    return t("New comparison");
   }
 
   function captureSnapshot(): TabSnapshot | null {
@@ -1274,6 +1307,10 @@ export default function App() {
     onConfirm: () => void,
   ) {
     setAskPrompt({ title, body, confirmLabel, onConfirm });
+  }
+
+  function fail(err: unknown) {
+    setError(t("Operation failed: {message}", { message: String(err) }));
   }
 
   function dirtyDocs(docs: DocView[]): DocView[] {
@@ -1433,9 +1470,9 @@ export default function App() {
     if (dirty.length > 0) {
       const names = dirty.map((doc) => doc.name).join(", ");
       askConfirm(
-        "Unsaved changes",
-        `Discard unsaved changes in ${names}?`,
-        "Discard and close tab",
+        t("Unsaved changes"),
+        t("Discard unsaved changes in {names}?", { names }),
+        t("Discard and close tab"),
         () => performCloseTab(snapshot),
       );
       return;
@@ -1460,9 +1497,9 @@ export default function App() {
     if (dirty.length > 0) {
       const names = dirty.map((doc) => doc.name).join(", ");
       askConfirm(
-        "Unsaved changes",
-        `Discard unsaved changes in ${names}?`,
-        "Discard and close tab",
+        t("Unsaved changes"),
+        t("Discard unsaved changes in {names}?", { names }),
+        t("Discard and close tab"),
         () => performCloseCurrentTab(activeDocs),
       );
       return;
@@ -1652,7 +1689,7 @@ export default function App() {
       setElapsed(result.elapsed_ms);
       rememberRecent("image", [left, right]);
     } catch (err) {
-      setError(String(err));
+      fail(err);
       setImages(null);
     } finally {
       setBusy(false);
@@ -1709,7 +1746,7 @@ export default function App() {
       setElapsed(performance.now() - started);
       rememberRecent("pair", [left, right]);
     } catch (err) {
-      setError(String(err));
+      fail(err);
       setPair(null);
     } finally {
       setBusy(false);
@@ -1764,7 +1801,7 @@ export default function App() {
       rememberRecent("triple", [local, merged, remote]);
       return result;
     } catch (err) {
-      setError(String(err));
+      fail(err);
       setTriple(null);
       return null;
     } finally {
@@ -1792,7 +1829,7 @@ export default function App() {
       const summary = await invoke<FolderSummary>("folder_refresh");
       setFolder(summary);
     } catch (err) {
-      setError(String(err));
+      fail(err);
     } finally {
       setFolderBusy(false);
     }
@@ -1819,7 +1856,7 @@ export default function App() {
       setMode("folder");
       rememberRecent("folder", paths);
     } catch (err) {
-      setError(String(err));
+      fail(err);
     } finally {
       setFolderBusy(false);
     }
@@ -1875,7 +1912,7 @@ export default function App() {
       setMode("vc");
       rememberRecent("vc", [status.root]);
     } catch (err) {
-      setError(String(err));
+      fail(err);
     } finally {
       setVcBusy(false);
     }
@@ -1889,7 +1926,7 @@ export default function App() {
       const status = await invoke<VcStatus>("vc_status", { path: vc.root });
       setVc(status);
     } catch (err) {
-      setError(String(err));
+      fail(err);
     } finally {
       setVcBusy(false);
     }
@@ -1930,7 +1967,7 @@ export default function App() {
         setElapsed(result.pair.elapsed_ms);
       }
     } catch (err) {
-      setError(String(err));
+      fail(err);
     } finally {
       setVcBusy(false);
     }
@@ -1952,7 +1989,7 @@ export default function App() {
       const status = await invoke<VcStatus>("vc_status", { path: vc.root });
       setVc(status);
     } catch (err) {
-      setError(String(err));
+      fail(err);
     } finally {
       setVcBusy(false);
     }
@@ -1967,9 +2004,9 @@ export default function App() {
       setVcMessage("");
       const status = await invoke<VcStatus>("vc_status", { path: vc.root });
       setVc(status);
-      setNotice("Committed.");
+      setNotice(t("Committed."));
     } catch (err) {
-      setError(String(err));
+      fail(err);
     } finally {
       setVcBusy(false);
     }
@@ -1985,7 +2022,7 @@ export default function App() {
     if (!current) return;
     const cursor = cursors[activeSide];
     if (!cursor) {
-      setNotice("Place the cursor in a pane first.");
+      setNotice(t("Place the cursor in a pane first."));
       return;
     }
     const line = Math.max(0, cursor.line - 1);
@@ -2003,7 +2040,7 @@ export default function App() {
       return;
     }
     if (base === 0 || target === 0) {
-      setNotice("Sync points cannot be placed on the first line.");
+      setNotice(t("Sync points cannot be placed on the first line."));
       return;
     }
     const next = [
@@ -2013,7 +2050,12 @@ export default function App() {
       { base, target },
     ].sort((left, right) => left.base - right.base || left.target - right.target);
     updateSyncPoints(next);
-    setNotice(`Sync point at ${base + 1} ↔ ${target + 1}.`);
+    setNotice(
+      t("Sync point at {base} ↔ {target}.", {
+        base: base + 1,
+        target: target + 1,
+      }),
+    );
     scheduleDiff();
   }
 
@@ -2038,7 +2080,7 @@ export default function App() {
       setPatch(text);
       setPatchReverse(reverse);
     } catch (error) {
-      setError(String(error));
+      fail(error);
     } finally {
       setPatchBusy(false);
     }
@@ -2056,9 +2098,9 @@ export default function App() {
     if (!patch) return;
     try {
       await writeText(patch);
-      setNotice("Patch copied to the clipboard.");
+      setNotice(t("Patch copied to the clipboard."));
     } catch (error) {
-      setError(String(error));
+      fail(error);
     }
   }
 
@@ -2071,9 +2113,9 @@ export default function App() {
     if (!path || typeof path !== "string") return;
     try {
       await invoke("write_text_file", { path, contents: patch });
-      setNotice(`Patch saved to ${path}`);
+      setNotice(t("Patch saved to {path}", { path }));
     } catch (error) {
-      setError(String(error));
+      fail(error);
     }
   }
 
@@ -2100,7 +2142,7 @@ export default function App() {
                 : prev,
             );
           })
-          .catch((err) => setError(String(err)));
+          .catch((err) => fail(err));
         return;
       }
       const currentPair = pairRef.current;
@@ -2127,7 +2169,7 @@ export default function App() {
               : prev,
           );
         })
-        .catch((err) => setError(String(err)));
+        .catch((err) => fail(err));
     }, 180);
   }
 
@@ -2153,7 +2195,7 @@ export default function App() {
           setResync({ docId, token: ++resyncToken.current, text });
         }
       })
-      .catch((err) => setError(String(err)));
+      .catch((err) => fail(err));
     queues.current.set(docId, next);
     void next.then(() => scheduleDiff());
   }
@@ -2171,7 +2213,7 @@ export default function App() {
       const meta = await invoke<DocMeta>("save_doc", { docId });
       updateDoc(docId, meta);
     } catch (err) {
-      setError(String(err));
+      fail(err);
     } finally {
       setSaving(false);
     }
@@ -2191,7 +2233,7 @@ export default function App() {
       });
       updateDoc(docId, meta);
     } catch (err) {
-      setError(String(err));
+      fail(err);
     } finally {
       setSaving(false);
     }
@@ -2209,9 +2251,9 @@ export default function App() {
     if (!doc) return;
     if (doc.dirty) {
       askConfirm(
-        "Discard changes",
-        `Discard unsaved changes in ${doc.name}?`,
-        "Discard changes",
+        t("Discard changes"),
+        t("Discard unsaved changes in {names}?", { names: doc.name }),
+        t("Discard changes"),
         () => void performRevert(docId),
       );
       return;
@@ -2228,7 +2270,7 @@ export default function App() {
       setResync({ docId, token: ++resyncToken.current, text: view.text });
       scheduleDiff();
     } catch (err) {
-      setError(String(err));
+      fail(err);
     }
   }
 
@@ -2240,7 +2282,7 @@ export default function App() {
       });
       updateDoc(docId, meta);
     } catch (err) {
-      setError(String(err));
+      fail(err);
     }
   }
 
@@ -2403,7 +2445,7 @@ export default function App() {
           : `Auto-merged ${result.applied} chunk(s)`,
       );
     } catch (err) {
-      setError(String(err));
+      fail(err);
     } finally {
       setBusy(false);
     }
@@ -2454,7 +2496,7 @@ export default function App() {
         `${verb} ${result.applied} chunk(s) from ${side}${suffix}`,
       );
     } catch (err) {
-      setError(String(err));
+      fail(err);
     } finally {
       setBusy(false);
     }
@@ -2537,9 +2579,9 @@ export default function App() {
       });
       updateSyncPoints(inverted);
       adoptPair(next);
-      setNotice("Swapped panes");
+      setNotice(t("Swapped panes"));
     } catch (err) {
-      setError(String(err));
+      fail(err);
     }
   }
 
@@ -2558,9 +2600,14 @@ export default function App() {
         selection: { anchor: 0 },
       });
       view.focus();
-      setNotice(`Copied ${source.name} over ${target.name}`);
+      setNotice(
+        t("Copied {source} over {target}", {
+          source: source.name,
+          target: target.name,
+        }),
+      );
     } catch (err) {
-      setError(String(err));
+      fail(err);
     }
   }
 
@@ -2568,9 +2615,9 @@ export default function App() {
     const doc = docForSide(activeSide);
     if (!doc) return;
     askConfirm(
-      "Delete file",
-      `Move "${doc.path}" to the trash?`,
-      "Move to trash",
+      t("Delete file"),
+      t("Move {name} to the trash?", { name: doc.path }),
+      t("Move to trash"),
       () => void performDelete(doc),
     );
   }
@@ -2582,9 +2629,9 @@ export default function App() {
       setPair(null);
       setTriple(null);
       setMode("pair");
-      setNotice(`Moved ${doc.name} to the trash`);
+      setNotice(t("Moved {name} to the trash", { name: doc.name }));
     } catch (err) {
-      setError(String(err));
+      fail(err);
     }
   }
 
@@ -2594,7 +2641,7 @@ export default function App() {
     try {
       await invoke("open_path", { path: doc.path, reveal });
     } catch (err) {
-      setError(String(err));
+      fail(err);
     }
   }
 
@@ -2626,7 +2673,7 @@ export default function App() {
                 ? [pair.left.path, pair.right.path]
                 : [leftPath, rightPath].filter((path): path is string => Boolean(path));
     if (paths.length === 0 || paths.some((path) => path.length === 0)) {
-      setNotice("Open a comparison before saving it");
+      setNotice(t("Open a comparison before saving it"));
       return;
     }
     try {
@@ -2636,9 +2683,9 @@ export default function App() {
       });
       if (!target) return;
       await invoke("write_comparison_file", { path: target, kind, paths });
-      setNotice(`Comparison saved to ${baseName(target)}`);
+      setNotice(t("Comparison saved to {name}", { name: baseName(target) }));
     } catch (error) {
-      setError(String(error));
+      fail(error);
     }
   }
 
@@ -2647,7 +2694,7 @@ export default function App() {
     if (!doc) return;
     try {
       await writeText(doc.path);
-      setNotice("Copied path");
+      setNotice(t("Copied path"));
     } catch {
       setNotice(doc.path);
     }
@@ -2925,7 +2972,7 @@ export default function App() {
   async function openDroppedPaths(paths: string[]) {
     if (paths.length === 0) return;
     if (paths.length > 3) {
-      setNotice("Drop up to three files or folders to compare");
+      setNotice(t("Drop up to three files or folders to compare"));
       return;
     }
     if (paths.length === 1 && paths[0].toLowerCase().endsWith(".meldcmp")) {
@@ -2942,7 +2989,7 @@ export default function App() {
         return;
       }
       if (dirs.some(Boolean)) {
-        setNotice("Drop either files or folders, not a mix of both");
+        setNotice(t("Drop either files or folders, not a mix of both"));
         return;
       }
       if (paths.length === 2) await openPaths(paths[0], paths[1]);
@@ -2952,7 +2999,7 @@ export default function App() {
         await openPaths(paths[0], paths[0]);
       }
     } catch (err) {
-      setError(String(err));
+      fail(err);
     }
   }
 
@@ -3183,7 +3230,7 @@ export default function App() {
     : [];
 
   function sideLabel(side: PaneSide): string {
-    return side.charAt(0).toUpperCase() + side.slice(1);
+    return t(side);
   }
 
   function paneHeader(
@@ -3202,34 +3249,43 @@ export default function App() {
               : fallback
                 ? fallback.split(/[\\/]/).pop()
                 : sideLabel(side)}
-          {doc?.dirty ? <span className="dirty-dot" title="Unsaved changes" /> : null}
+          {doc?.dirty ? (
+            <span className="dirty-dot" title={t("Unsaved changes")} />
+          ) : null}
         </span>
         {doc ? (
           <span className="pane-meta">
-            {doc.encoding} · {doc.eol.toUpperCase()} · {doc.lineCount} lines
-            {doc.readonly ? " · read-only" : ""}
-            {doc.lossy ? " · lossy" : ""}
+            {doc.encoding} · {doc.eol.toUpperCase()} ·{" "}
+            {tp("{count} line", "{count} lines", doc.lineCount)}
+            {doc.readonly ? ` · ${t("read-only")}` : ""}
+            {doc.lossy ? ` · ${t("lossy")}` : ""}
           </span>
         ) : null}
         {doc ? (
           <span className="pane-actions">
-            <button title="Save this file" onClick={() => void saveDoc(doc.docId)}>
-              Save
-            </button>
-            <button title="Save as…" onClick={() => void saveDocAs(doc.docId)}>
-              Save as
+            <button
+              title={t("Save this file")}
+              onClick={() => void saveDoc(doc.docId)}
+            >
+              {t("Save")}
             </button>
             <button
-              title="Reload from disk"
+              title={t("Save as…")}
+              onClick={() => void saveDocAs(doc.docId)}
+            >
+              {t("Save as")}
+            </button>
+            <button
+              title={t("Reload from disk")}
               onClick={() => void revertDoc(doc.docId)}
             >
-              Revert
+              {t("Revert")}
             </button>
             <button
-              title={doc.readonly ? "Make writable" : "Lock"}
+              title={doc.readonly ? t("Make writable") : t("Lock")}
               onClick={() => void toggleReadonly(doc.docId, !doc.readonly)}
             >
-              {doc.readonly ? "Writable" : "Lock"}
+              {doc.readonly ? t("Writable") : t("Lock")}
             </button>
           </span>
         ) : null}
@@ -3269,7 +3325,7 @@ export default function App() {
             }}
           />
         ) : (
-          <div className="pane-empty">No file loaded</div>
+          <div className="pane-empty">{t("No file loaded")}</div>
         )}
       </section>
     );
@@ -3282,9 +3338,9 @@ export default function App() {
   ) {
     return (
       <div className="file-picker" key={side}>
-        <button onClick={() => void pick(side)}>{labelText}</button>
+        <button onClick={() => void pick(side)}>{t(labelText)}</button>
         <span className="path" title={value ?? ""}>
-          {value ? value.split(/[\\/]/).pop() : "no file"}
+          {value ? value.split(/[\\/]/).pop() : t("no file")}
         </span>
       </div>
     );
@@ -3297,58 +3353,61 @@ export default function App() {
           <span className="brand-mark">◧</span>
           <span>CodeComparison</span>
         </div>
-        <button onClick={() => setNewOpen(true)}>New…</button>
-        <button onClick={() => void saveComparison()}>Save cmp…</button>
+        <button onClick={() => setNewOpen(true)}>{t("New…")}</button>
+        <button onClick={() => void saveComparison()}>{t("Save cmp…")}</button>
         <select
           className="recent-select"
           value=""
-          title="Recent comparisons"
+          title={t("Recent comparisons")}
           onChange={(event) => openRecent(event.target.value)}
         >
-          <option value="">Recent…</option>
+          <option value="">{t("Recent…")}</option>
           {recent.map((entry) => (
             <option key={recentKey(entry)} value={recentKey(entry)}>
               {recentLabel(entry)}
             </option>
           ))}
           {recent.length > 0 && (
-            <option value="__clear__">Clear recent</option>
+            <option value="__clear__">{t("Clear recent")}</option>
           )}
         </select>
         {mode === "vc" ? (
           <>
             <button disabled={vcBusy} onClick={() => void openVc()}>
-              {vcBusy ? "Loading…" : "Open repository…"}
+              {vcBusy ? t("Loading…") : t("Open repository…")}
             </button>
             <button disabled={!vc || vcBusy} onClick={() => void refreshVc()}>
-              Refresh
+              {t("Refresh")}
             </button>
             <span className="path" title={vc?.root ?? ""}>
               {vc
                 ? `${vc.root.split(/[\\/]/).filter(Boolean).pop()}${
                     vc.branch ? ` · ${vc.branch}` : ""
                   } (${vc.vcs})`
-                : "no repository"}
+                : t("no repository")}
             </span>
-            <button onClick={() => void backToFiles()}>Files</button>
-            <button onClick={() => setPrefsOpen(true)}>Prefs…</button>
+            <button onClick={() => void backToFiles()}>{t("Files")}</button>
+            <button onClick={() => setPrefsOpen(true)}>{t("Prefs…")}</button>
           </>
         ) : mode === "folder" ? (
           <>
             <button disabled={folderBusy} onClick={() => void openFolders(2)}>
-              {folderBusy ? "Scanning…" : "Choose folders…"}
+              {folderBusy ? t("Scanning…") : t("Choose folders…")}
             </button>
             <button disabled={folderBusy} onClick={() => void openFolders(3)}>
-              3 folders…
+              {t("3 folders…")}
             </button>
             <button
               disabled={!folder || folderBusy}
               onClick={() => void refreshFolders()}
             >
-              Refresh
+              {t("Refresh")}
             </button>
             <span className="folder-options">
-              <label className="folder-option" title="Match file names case-insensitively">
+              <label
+                className="folder-option"
+                title={t("Match file names case-insensitively")}
+              >
                 <input
                   type="checkbox"
                   checked={folderOptions.ignore_case}
@@ -3356,9 +3415,9 @@ export default function App() {
                     updateFolderOptions({ ignore_case: event.target.checked })
                   }
                 />
-                case
+                {t("case")}
               </label>
-              <label className="folder-option" title="Ignore symbolic links">
+              <label className="folder-option" title={t("Ignore symbolic links")}>
                 <input
                   type="checkbox"
                   checked={folderOptions.ignore_symlinks}
@@ -3368,9 +3427,12 @@ export default function App() {
                     })
                   }
                 />
-                links
+                {t("links")}
               </label>
-              <label className="folder-option" title="Compare only size and mtime">
+              <label
+                className="folder-option"
+                title={t("Compare only size and mtime")}
+              >
                 <input
                   type="checkbox"
                   checked={folderOptions.shallow}
@@ -3378,11 +3440,11 @@ export default function App() {
                     updateFolderOptions({ shallow: event.target.checked })
                   }
                 />
-                shallow
+                {t("shallow")}
               </label>
               <input
                 className="folder-filter"
-                placeholder="filters (*.log, *.tmp)"
+                placeholder={t("filters (*.log, *.tmp)")}
                 value={filterText}
                 onChange={(event) => setFilterText(event.target.value)}
                 onKeyDown={(event) => {
@@ -3396,24 +3458,24 @@ export default function App() {
                 ? folder.roots
                     .map((root) => root.split(/[\\/]/).pop())
                     .join("  vs  ")
-                : "no folders"}
+                : t("no folders")}
             </span>
-            <button onClick={() => void backToFiles()}>Files</button>
-            <button onClick={() => setPrefsOpen(true)}>Prefs…</button>
+            <button onClick={() => void backToFiles()}>{t("Files")}</button>
+            <button onClick={() => setPrefsOpen(true)}>{t("Prefs…")}</button>
           </>
         ) : mode === "image" ? (
           <>
             {picker("left", "Open left…", leftPath)}
             {picker("right", "Open right…", rightPath)}
             <button disabled={busy} onClick={() => void compare()}>
-              Compare
+              {t("Compare")}
             </button>
-            <button onClick={() => void backToFiles()}>Files</button>
-            <button onClick={() => void openFolders()}>Folders…</button>
+            <button onClick={() => void backToFiles()}>{t("Files")}</button>
+            <button onClick={() => void openFolders()}>{t("Folders…")}</button>
             <button onClick={() => (vc ? setMode("vc") : void openVc())}>
-              {vc ? "VC" : "VC…"}
+              {vc ? "VC" : t("VC…")}
             </button>
-            <button onClick={() => setPrefsOpen(true)}>Prefs…</button>
+            <button onClick={() => setPrefsOpen(true)}>{t("Prefs…")}</button>
           </>
         ) : (
           <>
@@ -3431,49 +3493,57 @@ export default function App() {
             )}
             <button
               className={mode === "triple" ? "primary" : ""}
-              title="Toggle three-way comparison"
+              title={t("Toggle three-way comparison")}
               onClick={() => {
                 setMode((prev) => (prev === "triple" ? "pair" : "triple"));
                 setActiveChange(-1);
               }}
             >
-              3-way
+              {t("3-way")}
             </button>
             <button
               className={mode === "pair" ? "primary" : ""}
               disabled={busy}
               onClick={() => void compare()}
             >
-              {busy ? "Comparing…" : "Compare"}
+              {busy ? t("Comparing…") : t("Compare")}
             </button>
             <button
               disabled={!dirty || saving}
-              title="Save all modified panes (Ctrl+S)"
+              title={t("Save all modified panes (Ctrl+S)")}
               onClick={() => void saveAll()}
             >
-              {saving ? "Saving…" : "Save all"}
+              {saving ? t("Saving…") : t("Save all")}
             </button>
             <button
-              title="Open folder comparison"
+              title={t("Open folder comparison")}
               onClick={() => void openFolders()}
             >
-              Folders…
+              {t("Folders…")}
             </button>
             <button
-              title={vc ? "Back to version control view" : "Open version control view"}
+              title={
+                vc
+                  ? t("Back to version control view")
+                  : t("Open version control view")
+              }
               onClick={() => (vc ? setMode("vc") : void openVc())}
             >
-              {vc ? "VC" : "VC…"}
+              {vc ? "VC" : t("VC…")}
             </button>
             {(pair || triple) && (
               <div className="counts">
                 {mode === "triple" && triple ? (
                   <>
                     <span className={conflictCount ? "removed" : ""}>
-                      {conflictCount} conflicts
+                      {tp(
+                        "{count} conflict",
+                        "{count} conflicts",
+                        conflictCount,
+                      )}
                     </span>
                     <span className="timing">
-                      {tripleChanges.length} changes
+                      {tp("{count} change", "{count} changes", tripleChanges.length)}
                     </span>
                     <span className="timing">
                       {elapsed?.toFixed(0) ?? "—"} ms
@@ -3512,7 +3582,7 @@ export default function App() {
                   </button>
                   <button
                     className="tab-close"
-                    title="Close tab"
+                    title={t("Close tab")}
                     onClick={() => closeTab(tab)}
                   >
                     ×
@@ -3523,7 +3593,7 @@ export default function App() {
                   <span className="tab-label">{title}</span>
                   <button
                     className="tab-close"
-                    title="Close tab"
+                    title={t("Close tab")}
                     onClick={closeCurrentTab}
                   >
                     ×
@@ -3533,7 +3603,7 @@ export default function App() {
             )}
           <button
             className="tab-new"
-            title="New comparison tab"
+            title={t("New comparison tab")}
             onClick={() => void newComparison()}
           >
             +
@@ -3545,54 +3615,60 @@ export default function App() {
         <div className="diffbar">
         <button
           disabled={!changes.length}
-          title="Previous change (Alt+Up / Ctrl+E)"
+          title={t("Previous change (Alt+Up / Ctrl+E)")}
           onClick={() => goToChange(-1)}
         >
-          ◀ Prev
+          ◀ {t("Prev")}
         </button>
         <button
           disabled={!changes.length}
-          title="Next change (Alt+Down / Ctrl+D)"
+          title={t("Next change (Alt+Down / Ctrl+D)")}
           onClick={() => goToChange(1)}
         >
-          Next ▶
+          {t("Next")} ▶
         </button>
         <span className="change-count">
           {changes.length
             ? activeChange >= 0
-              ? `${activeChange + 1} / ${changes.length} changes`
-              : `${changes.length} changes`
-            : "no changes"}
+              ? `${activeChange + 1} / ${tp(
+                  "{count} change",
+                  "{count} changes",
+                  changes.length,
+                )}`
+              : tp("{count} change", "{count} changes", changes.length)
+            : t("no changes")}
         </span>
         <span className="diffbar-gap" />
         {mode === "triple" ? (
           <>
             <button
               disabled={!changes.length}
-              title="Take the local version for this chunk"
+              title={t("Take the local version for this chunk")}
               onClick={() => useSide("local")}
             >
-              Use local ◀
+              {t("Use local ◀")}
             </button>
             <button
               disabled={!changes.length}
-              title="Take the remote version for this chunk"
+              title={t("Take the remote version for this chunk")}
               onClick={() => useSide("remote")}
             >
-              Use remote ▶
+              {t("Use remote ▶")}
             </button>
             <button
               disabled={!triple || busy}
-              title="Apply every non-conflicting local and remote change to the middle pane"
+              title={t(
+                "Apply every non-conflicting local and remote change to the middle pane",
+              )}
               onClick={() => void autoMerge()}
             >
-              Auto-merge
+              {t("Auto-merge")}
             </button>
             <select
               className="merge-select"
               disabled={!triple || busy}
               value=""
-              title="Apply all changes from one side"
+              title={t("Apply all changes from one side")}
               onChange={(event) => {
                 const [side, resolve] = event.target.value.split(":");
                 event.target.value = "";
@@ -3601,106 +3677,119 @@ export default function App() {
                 }
               }}
             >
-              <option value="">Merge all…</option>
-              <option value="local:0">Pull all from local</option>
-              <option value="remote:0">Pull all from remote</option>
-              <option value="local:1">Resolve all with local</option>
-              <option value="remote:1">Resolve all with remote</option>
+              <option value="">{t("Merge all…")}</option>
+              <option value="local:0">{t("Pull all from local")}</option>
+              <option value="remote:0">{t("Pull all from remote")}</option>
+              <option value="local:1">{t("Resolve all with local")}</option>
+              <option value="remote:1">{t("Resolve all with remote")}</option>
             </select>
           </>
         ) : (
           <>
             <button
               disabled={!changes.length}
-              title="Copy this change to the right pane"
+              title={t("Copy this change to the right pane")}
               onClick={() => copyChunk("leftToRight")}
             >
-              Copy →
+              {t("Copy →")}
             </button>
             <button
               disabled={!changes.length}
-              title="Copy this change to the left pane"
+              title={t("Copy this change to the left pane")}
               onClick={() => copyChunk("rightToLeft")}
             >
-              ← Copy
+              {t("← Copy")}
             </button>
             <button
               disabled={!changes.length}
-              title={`Delete this change on the ${activeSide} pane`}
+              title={t("Delete this change on the {side} pane", {
+                side: t(activeSide),
+              })}
               onClick={deleteChange}
             >
-              Delete change
+              {t("Delete change")}
             </button>
             <select
               className="merge-select"
               value=""
               disabled={!changes.length}
-              title="Copy or delete the change above or below the current one"
+              title={t("Copy or delete the change above or below the current one")}
               onChange={(event) => {
                 const action = event.target.value;
                 event.target.value = "";
                 runChunkAction(action);
               }}
             >
-              <option value="">Change…</option>
-              <option value="copyAbove">Copy above →</option>
-              <option value="copyBelow">Copy below →</option>
-              <option value="copyAboveBack">← Copy above</option>
-              <option value="copyBelowBack">← Copy below</option>
-              <option value="deleteAbove">Delete above</option>
-              <option value="deleteBelow">Delete below</option>
+              <option value="">{t("Change…")}</option>
+              <option value="copyAbove">{t("Copy above →")}</option>
+              <option value="copyBelow">{t("Copy below →")}</option>
+              <option value="copyAboveBack">{t("← Copy above")}</option>
+              <option value="copyBelowBack">{t("← Copy below")}</option>
+              <option value="deleteAbove">{t("Delete above")}</option>
+              <option value="deleteBelow">{t("Delete below")}</option>
             </select>
           </>
         )}
         {mode === "pair" ? (
           <span className="file-actions">
-            <button title="Swap the two panes (Alt+\\)" onClick={() => void swapFiles()}>
+            <button
+              title={t("Swap the two panes (Alt+\\)")}
+              onClick={() => void swapFiles()}
+            >
               ⇄
             </button>
             <button
               disabled={!pair}
-              title="Copy the whole left file over the right one"
+              title={t("Copy the whole left file over the right one")}
               onClick={() => void pushFile("left")}
             >
-              Push →
+              {t("Push →")}
             </button>
             <button
               disabled={!pair}
-              title="Copy the whole right file over the left one"
+              title={t("Copy the whole right file over the left one")}
               onClick={() => void pushFile("right")}
             >
-              ← Pull
+              {t("← Pull")}
             </button>
             <button
-              title="Move the active file to the trash"
+              title={t("Move the active file to the trash")}
               onClick={() => void deleteActiveFile()}
             >
-              Delete file
+              {t("Delete file")}
             </button>
             <button
-              title="Open the active file in its default application"
+              title={t("Open the active file in its default application")}
               onClick={() => void openActiveFile(false)}
             >
-              Open
+              {t("Open")}
             </button>
-            <button title="Copy the active file path" onClick={() => void copyActivePath()}>
-              Path
+            <button
+              title={t("Copy the active file path")}
+              onClick={() => void copyActivePath()}
+            >
+              {t("Path")}
             </button>
           </span>
         ) : null}
         <span className="diffbar-gap" />
-        <label className="diff-toggle" title="Ignore blank-line-only changes">
+        <label
+          className="diff-toggle"
+          title={t("Ignore blank-line-only changes")}
+        >
           <input
             type="checkbox"
             checked={ignoreBlank}
             onChange={(event) => applyIgnoreBlank(event.target.checked)}
           />
-          blanks
+          {t("blanks")}
         </label>
         <input
           className="text-filter"
-          title="Regular expressions removed before comparing (comma-separated)"
-          placeholder="text filters"
+          title={t(
+            "Regular expressions removed before comparing (comma-separated)",
+          )}
+          placeholder={t("text filters")}
           value={textFilterText}
           onChange={(event) => setTextFilterText(event.target.value)}
           onKeyDown={(event) => {
@@ -3715,43 +3804,49 @@ export default function App() {
           }}
         />
         <button
-          title="Open the preferences dialog"
+          title={t("Open the preferences dialog")}
           onClick={() => setPrefsOpen(true)}
         >
-          Prefs…
+          {t("Prefs…")}
         </button>
         {mode === "pair" && (
           <>
             <button
-              title="Add a sync point at the active line"
+              title={t("Add a sync point at the active line")}
               onClick={addSyncPoint}
             >
-              Add sync
+              {t("Add sync")}
             </button>
             {syncPoints.length > 0 && (
               <button
-                title="Remove all sync points"
+                title={t("Remove all sync points")}
                 onClick={clearSyncPoints}
               >
-                Clear sync ({syncPoints.length})
+                {t("Clear sync ({count})", { count: syncPoints.length })}
               </button>
             )}
-            <button title="Format as a unified patch" onClick={openPatch}>
-              Patch
+            <button
+              title={t("Format as a unified patch")}
+              onClick={openPatch}
+            >
+              {t("Patch")}
             </button>
           </>
         )}
-        <button title="Find in active pane (Ctrl+F)" onClick={findInActive}>
-          Find…
+        <button title={t("Find in active pane (Ctrl+F)")} onClick={findInActive}>
+          {t("Find…")}
         </button>
         <button
-          title="Find in every pane (Ctrl+Shift+F, F3)"
+          title={t("Find in every pane (Ctrl+Shift+F, F3)")}
           onClick={openFindAll}
         >
-          Find all
+          {t("Find all")}
         </button>
-        <button title="Go to line in active pane (Ctrl+I)" onClick={goToLine}>
-          Line…
+        <button
+          title={t("Go to line in active pane (Ctrl+I)")}
+          onClick={goToLine}
+        >
+          {t("Line…")}
         </button>
         {gotoValue !== null && (
           <form
@@ -3765,7 +3860,7 @@ export default function App() {
               autoFocus
               value={gotoValue}
               inputMode="numeric"
-              placeholder="line"
+              placeholder={t("line")}
               onChange={(event) => setGotoValue(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Escape") setGotoValue(null);
@@ -3776,14 +3871,14 @@ export default function App() {
         <span className="view-toggles">
           <button
             className={viewOptions.wrap ? "active" : ""}
-            title="Wrap long lines"
+            title={t("Wrap long lines")}
             onClick={() => updateViewOptions({ wrap: !viewOptions.wrap })}
           >
-            wrap
+            {t("wrap")}
           </button>
           <button
             className={viewOptions.lineNumbers ? "active" : ""}
-            title="Show line numbers"
+            title={t("Show line numbers")}
             onClick={() =>
               updateViewOptions({ lineNumbers: !viewOptions.lineNumbers })
             }
@@ -3792,16 +3887,16 @@ export default function App() {
           </button>
           <button
             className={viewOptions.activeLine ? "active" : ""}
-            title="Highlight the current line"
+            title={t("Highlight the current line")}
             onClick={() =>
               updateViewOptions({ activeLine: !viewOptions.activeLine })
             }
           >
-            current
+            {t("current")}
           </button>
           <button
             className={viewOptions.whitespace ? "active" : ""}
-            title="Show whitespace"
+            title={t("Show whitespace")}
             onClick={() =>
               updateViewOptions({ whitespace: !viewOptions.whitespace })
             }
@@ -3809,7 +3904,7 @@ export default function App() {
             ¶
           </button>
           <button
-            title="Decrease font size"
+            title={t("Decrease font size")}
             onClick={() =>
               updateViewOptions({
                 fontSize: Math.max(9, viewOptions.fontSize - 1),
@@ -3819,7 +3914,7 @@ export default function App() {
             A−
           </button>
           <button
-            title="Increase font size"
+            title={t("Increase font size")}
             onClick={() =>
               updateViewOptions({
                 fontSize: Math.min(28, viewOptions.fontSize + 1),
@@ -3829,7 +3924,9 @@ export default function App() {
             A+
           </button>
         </span>
-        <span className="active-side">active: {activeSide}</span>
+        <span className="active-side">
+          {t("active")}: {t(activeSide)}
+        </span>
       </div>
       )}
 
@@ -3838,7 +3935,7 @@ export default function App() {
           <input
             autoFocus
             className="find-input"
-            placeholder="Find in every pane"
+            placeholder={t("Find in every pane")}
             value={findQuery}
             onChange={(event) => setFindQuery(event.target.value)}
             onKeyDown={(event) => {
@@ -3857,7 +3954,7 @@ export default function App() {
               checked={findCase}
               onChange={(event) => setFindCase(event.target.checked)}
             />
-            case
+            {t("case")}
           </label>
           <label className="find-flag">
             <input
@@ -3865,7 +3962,7 @@ export default function App() {
               checked={findRegex}
               onChange={(event) => setFindRegex(event.target.checked)}
             />
-            regex
+            {t("regex")}
           </label>
           <span className="find-count">
             {findMatches.length > 0
@@ -3873,20 +3970,20 @@ export default function App() {
               : "0 / 0"}
           </span>
           <button
-            title="Previous match (Shift+F3)"
+            title={t("Previous match (Shift+F3)")}
             disabled={findMatches.length === 0}
             onClick={findPrevious}
           >
-            Prev
+            {t("Prev")}
           </button>
           <button
-            title="Next match (F3)"
+            title={t("Next match (F3)")}
             disabled={findMatches.length === 0}
             onClick={findNext}
           >
-            Next
+            {t("Next")}
           </button>
-          <button onClick={closeFind}>Close</button>
+          <button onClick={closeFind}>{t("Close")}</button>
         </div>
       )}
 
@@ -3912,8 +4009,8 @@ export default function App() {
             />
           ) : (
             <div className="welcome">
-              <h1>Compare images.</h1>
-              <p>Choose two image files to view them side by side.</p>
+              <h1>{t("Compare images.")}</h1>
+              <p>{t("Choose two image files to view them side by side.")}</p>
             </div>
           )}
         </main>
@@ -3932,8 +4029,8 @@ export default function App() {
             />
           ) : (
             <div className="welcome">
-              <h1>Version control.</h1>
-              <p>Open a repository to see modified, new and conflicted files.</p>
+              <h1>{t("Version control.")}</h1>
+              <p>{t("Open a repository to see modified, new and conflicted files.")}</p>
             </div>
           )}
         </main>
@@ -3948,8 +4045,8 @@ export default function App() {
             />
           ) : (
             <div className="welcome">
-              <h1>Compare folders.</h1>
-              <p>Choose two directories to scan and compare recursively.</p>
+              <h1>{t("Compare folders.")}</h1>
+              <p>{t("Choose two directories to scan and compare recursively.")}</p>
             </div>
           )}
         </main>
@@ -4013,12 +4110,14 @@ export default function App() {
           )}
           {!pair && !triple && !busy && (
             <div className="welcome">
-              <h1>Compare anything.</h1>
+              <h1>{t("Compare anything.")}</h1>
               <p>
-                Pick a file on each side to start a live line-by-line comparison.
+                {t(
+                  "Pick a file on each side to start a live line-by-line comparison.",
+                )}
               </p>
               <p className="hint">
-                Rust diff engine · Tauri shell · CodeMirror 6 rendering
+                {t("Rust diff engine · Tauri shell · CodeMirror 6 rendering")}
               </p>
             </div>
           )}
@@ -4030,7 +4129,7 @@ export default function App() {
           <span>
             {images
               ? `${images.left.name} · ${images.left.width}×${images.left.height}`
-              : "no images loaded"}
+              : t("no images loaded")}
           </span>
           <span className="status-sep">|</span>
           <span>
@@ -4048,8 +4147,8 @@ export default function App() {
             {vc
               ? `${vc.vcs} · ${vc.root}${
                   vc.branch ? ` · ${vc.branch}` : ""
-                } · ${vc.entries.length} entries`
-              : "no repository loaded"}
+                } · ${tp("{count} entry", "{count} entries", vc.entries.length)}`
+              : t("no repository loaded")}
           </span>
           <span className="status-right">
             {vc ? `${vc.elapsed_ms} ms` : ""}
@@ -4058,7 +4157,9 @@ export default function App() {
       ) : mode === "folder" ? (
         <footer className="statusbar">
           <span>
-            {folder ? `${folder.counts.files} files` : "no folders loaded"}
+            {folder
+              ? tp("{count} file", "{count} files", folder.counts.files)
+              : t("no folders loaded")}
           </span>
           <span className="status-right">
             {folder ? `${folder.total_ms} ms total` : ""}
@@ -4074,14 +4175,15 @@ export default function App() {
                 {index > 0 ? <span className="status-sep">| </span> : null}
                 {doc.name}: v{doc.version} · {doc.encoding} ·{" "}
                 {doc.eol.toUpperCase()}
-                {doc.dirty ? " · modified" : ""}
+                {doc.dirty ? ` · ${t("modified")}` : ""}
                 {cursor ? ` · L${cursor.line}:${cursor.column}` : ""}
               </span>
             );
           })}
           <span className="status-right">
-            {conflictCount} conflicts · {triple.chunks.length} chunks · diff{" "}
-            {triple.elapsed_ms} ms
+            {tp("{count} conflict", "{count} conflicts", conflictCount)} ·{" "}
+            {tp("{count} chunk", "{count} chunks", triple.chunks.length)} ·{" "}
+            {t("diff")} {triple.elapsed_ms} ms
           </span>
         </footer>
       ) : pair ? (
@@ -4089,7 +4191,7 @@ export default function App() {
           <span>
             {pair.left.name}: v{pair.left.version} · {pair.left.encoding} ·{" "}
             {pair.left.eol.toUpperCase()}
-            {pair.left.dirty ? " · modified" : ""}
+            {pair.left.dirty ? ` · ${t("modified")}` : ""}
             {cursors.left
               ? ` · L${cursors.left.line}:${cursors.left.column}`
               : ""}
@@ -4098,13 +4200,14 @@ export default function App() {
           <span>
             {pair.right.name}: v{pair.right.version} · {pair.right.encoding} ·{" "}
             {pair.right.eol.toUpperCase()}
-            {pair.right.dirty ? " · modified" : ""}
+            {pair.right.dirty ? ` · ${t("modified")}` : ""}
             {cursors.right
               ? ` · L${cursors.right.line}:${cursors.right.column}`
               : ""}
           </span>
           <span className="status-right">
-            {pair.chunks.length} chunks · diff {pair.elapsed_ms} ms
+            {tp("{count} chunk", "{count} chunks", pair.chunks.length)} ·{" "}
+            {t("diff")} {pair.elapsed_ms} ms
           </span>
         </footer>
       ) : null}
@@ -4121,7 +4224,7 @@ export default function App() {
       )}
       {dropActive && (
         <div className="drop-overlay" aria-hidden="true">
-          <div className="drop-card">Drop files or folders to compare</div>
+          <div className="drop-card">{t("Drop files or folders to compare")}</div>
         </div>
       )}
       {newOpen && (
@@ -4150,7 +4253,7 @@ export default function App() {
             <h3>{askPrompt.title}</h3>
             <p>{askPrompt.body}</p>
             <div className="close-actions">
-              <button onClick={() => setAskPrompt(null)}>Cancel</button>
+              <button onClick={() => setAskPrompt(null)}>{t("Cancel")}</button>
               <button
                 className="danger"
                 onClick={() => {
@@ -4168,15 +4271,16 @@ export default function App() {
       {closePromptDocs.length > 0 && (
         <div className="modal-backdrop">
           <div className="close-prompt" role="dialog" aria-modal="true">
-            <h3>Unsaved changes</h3>
+            <h3>{t("Unsaved changes")}</h3>
             <p>
-              Discard unsaved changes in{" "}
-              <strong>{closePromptDocs.map((doc) => doc.name).join(", ")}</strong>?
+              {t("Discard unsaved changes in {names}?", {
+                names: closePromptDocs.map((doc) => doc.name).join(", "),
+              })}
             </p>
             <div className="close-actions">
-              <button onClick={() => setClosePromptDocs([])}>Cancel</button>
+              <button onClick={() => setClosePromptDocs([])}>{t("Cancel")}</button>
               <button className="danger" onClick={discardAndClose}>
-                Discard and close
+                {t("Discard and close")}
               </button>
             </div>
           </div>

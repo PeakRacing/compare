@@ -9,8 +9,9 @@ built on a Rust engine with a Tauri 2 + React + CodeMirror 6 frontend.
 > archive comparison (including 7-Zip helper formats), multi-tab navigation,
 > preferences, syntax and intra-line highlighting, sync points, patch export,
 > recent comparisons, all-pane find, folder columns, per-pane overview maps,
-> drag-and-drop opening, `.meldcmp` comparison files (load and save) and
-> single-instance window reuse are implemented, plus a headless CLI. Remaining
+> drag-and-drop opening, `.meldcmp` comparison files (load and save),
+> single-instance window reuse and a bilingual (English / 简体中文) UI that
+> follows the OS locale are implemented, plus a headless CLI. Remaining
 > parity gaps (Bzr/Darcs/CVS adapters, merge-output console, folder
 > ISO/permission columns) are tracked in [docs/parity.md](docs/parity.md).
 

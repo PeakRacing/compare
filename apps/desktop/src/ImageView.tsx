@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useI18n } from "./i18n";
 
 export type ImageInfo = {
   path: string;
@@ -120,6 +121,7 @@ function ImagePane({
 }
 
 export function ImagePairView({ left, right, elapsedMs }: Props) {
+  const { t } = useI18n();
   const [fit, setFit] = useState(true);
   const [zoom, setZoom] = useState(100);
   const [rightZoom, setRightZoom] = useState(100);
@@ -159,41 +161,44 @@ export function ImagePairView({ left, right, elapsedMs }: Props) {
   return (
     <div className="image-view">
       <div className="image-toolbar">
-        <button onClick={() => setFit(true)}>Fit</button>
+        <button onClick={() => setFit(true)}>{t("Fit")}</button>
         <button onClick={() => setBoth(100)}>100%</button>
         <button onClick={() => setBoth(Math.max(10, zoom / 1.25))}>−</button>
-        <span className="image-zoom">{fit ? "fit" : `${Math.round(zoom)}%`}</span>
+        <span className="image-zoom">{fit ? t("fit") : `${Math.round(zoom)}%`}</span>
         <button onClick={() => setBoth(Math.min(800, zoom * 1.25))}>+</button>
-        <label className="folder-option" title="Apply zoom to both panes">
+        <label className="folder-option" title={t("Apply zoom to both panes")}>
           <input
             type="checkbox"
             checked={synced}
             onChange={(event) => setSynced(event.target.checked)}
           />
-          sync
+          {t("sync")}
         </label>
         <button
           disabled={diffBusy || !diff?.data_url}
           className={showDiff ? "active" : ""}
-          title="Show pixels that differ"
+          title={t("Show pixels that differ")}
           onClick={() => setShowDiff((value) => !value)}
         >
-          Difference
+          {t("Difference")}
         </button>
         <span className="image-diff-stat">
           {diffBusy
-            ? "diffing…"
+            ? t("diffing…")
             : diff
               ? diff.message
                 ? diff.message
-                : `${diff.different} px differ (${(diff.ratio * 100).toFixed(2)}%)`
-              : "difference unavailable"}
+                : t("{count} px differ ({percent}%)", {
+                    count: diff.different,
+                    percent: (diff.ratio * 100).toFixed(2),
+                  })
+              : t("difference unavailable")}
         </span>
         <span className="image-timing">{elapsedMs} ms</span>
       </div>
       {showDiff && diff?.data_url ? (
         <div className="image-diff-pane">
-          <img src={diff.data_url} alt="pixel difference" draggable={false} />
+          <img src={diff.data_url} alt={t("pixel difference")} draggable={false} />
         </div>
       ) : (
         <div className="image-panes">

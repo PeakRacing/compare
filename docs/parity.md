@@ -49,7 +49,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | Shell | New-comparison dialog, recent, preferences | done (New… dialog for two or three files/folders, recent comparisons, preferences for editor, comparison and folder options) |
 | Shell | Window state, theme, single instance | partial (single instance reuses the running window and opens each launch as a tab; window size/position persist; theme switching pending) |
 | Shell | Save-confirm, help, about | partial (in-app confirmations for window/tab close, revert and delete-to-trash; help/about pending) |
-| Shell | i18n en + zh-CN | planned |
+| Shell | i18n en + zh-CN | done (zero-dependency source-string dictionary, OS locale detection with a Preferences → Language override, CJK-friendly layout, and translated CodeMirror search/go-to-line phrases) |
 | CLI | Meld-compatible options and `@blank` | partial (`-L`, `-o`, `--auto-merge`, `--diff` groups open as tabs, `@blank` and `.meldcmp` comparison files/`--comparison-file` load File/Folder/Version control/Merge comparisons; the current comparison can be exported with `Save cmp…`) |
 | CLI | Headless diff/merge (`ccmp diff`, `ccmp merge --style merge\|diff3\|zdiff3 --favor`) | done |
 | Packaging | Windows/macOS/Linux installers + portable | partial (Windows portable executable and NSIS installer built and verified; macOS/Linux use the same Tauri bundle config, CI artifacts pending) |

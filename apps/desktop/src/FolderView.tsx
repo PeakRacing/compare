@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useI18n } from "./i18n";
 
 export type FileState =
   | "same"
@@ -95,6 +96,7 @@ export function FolderView({
   onNotice,
   onRefresh,
 }: FolderViewProps) {
+  const { t, tp } = useI18n();
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
   const [selected, setSelected] = useState<number | null>(null);
   const [selectedSide, setSelectedSide] = useState<number | null>(null);
@@ -311,7 +313,7 @@ export function FolderView({
           .map((entry, index) => (entry ? index : -1))
           .filter((index) => index >= 0);
         if (nodeSides.length < 2) {
-          onNotice(`${node.name} exists on only one side`);
+          onNotice(t("{name} exists on only one side", { name: node.name }));
           continue;
         }
         const paths = await Promise.all(
@@ -323,10 +325,15 @@ export function FolderView({
         opened += 1;
         await new Promise((resolve) => setTimeout(resolve, 120));
       }
-      if (opened > 0) onNotice(`Opened ${opened} comparison(s) for marked files`);
+      if (opened > 0)
+        onNotice(
+          t("Opened {count} comparison(s) for marked files", { count: opened }),
+        );
       setMarked(new Map());
     } catch (error) {
-      onNotice(String(error));
+      onNotice(
+        t("Operation failed: {message}", { message: String(error) }),
+      );
     } finally {
       setBusy(false);
     }
@@ -344,12 +351,15 @@ export function FolderView({
           node.entries.filter(Boolean).length >= 2,
       );
       if (!targets.length) {
-        onNotice("No differing files to compare");
+        onNotice(t("No differing files to compare"));
         return;
       }
       if (targets.length > AUTO_COMPARE_LIMIT) {
         onNotice(
-          `${targets.length} differing files is too many to open at once (limit ${AUTO_COMPARE_LIMIT})`,
+          t(
+            "{count} differing files is too many to open at once (limit {limit})",
+            { count: targets.length, limit: AUTO_COMPARE_LIMIT },
+          ),
         );
         return;
       }
@@ -367,9 +377,13 @@ export function FolderView({
         opened += 1;
         await new Promise((resolve) => setTimeout(resolve, 120));
       }
-      onNotice(`Opened ${opened} differing file comparison(s)`);
+      onNotice(
+        t("Opened {count} differing file comparison(s)", { count: opened }),
+      );
     } catch (error) {
-      onNotice(String(error));
+      onNotice(
+        t("Operation failed: {message}", { message: String(error) }),
+      );
     } finally {
       setBusy(false);
     }
@@ -392,42 +406,42 @@ export function FolderView({
           disabled={!selectedNode || busy || sides !== 2 || !selectedNode.entries[1]}
           onClick={() => void copySelected(1, 0)}
         >
-          ← Copy
+          {t("← Copy")}
         </button>
         <button
           type="button"
           disabled={!selectedNode || busy || sides !== 2 || !selectedNode.entries[0]}
           onClick={() => void copySelected(0, 1)}
         >
-          Copy →
+          {t("Copy →")}
         </button>
         <button
           type="button"
           disabled={!selectedNode || busy}
           onClick={requestDelete}
         >
-          Delete
+          {t("Delete")}
         </button>
         <button
           type="button"
           disabled={marked.size === 0 || busy}
           onClick={() => void compareMarked()}
         >
-          Compare marked ({marked.size})
+          {t("Compare marked ({count})", { count: marked.size })}
         </button>
         <button
           type="button"
           disabled={busy || summary.counts.modified === 0}
           onClick={() => void compareAllDifferent()}
         >
-          Compare differing ({summary.counts.modified})
+          {t("Compare differing ({count})", { count: summary.counts.modified })}
         </button>
         <button
           type="button"
           disabled={marked.size === 0}
           onClick={() => setMarked(new Map())}
         >
-          Clear marks
+          {t("Clear marks")}
         </button>
         <button
           type="button"
@@ -435,9 +449,9 @@ export function FolderView({
           className={flat ? "state-toggle active" : "state-toggle"}
           onClick={() => void toggleFlat()}
         >
-          {flatLoading ? "…" : flat ? "Tree" : "Flatten"}
+          {flatLoading ? "…" : flat ? t("Tree") : t("Flatten")}
         </button>
-        <span className="folder-filter-label">Show</span>
+        <span className="folder-filter-label">{t("Show")}</span>
         {(["same", "modified", "new", "missing"] as RowState[]).map((state) => (
           <button
             type="button"
@@ -445,7 +459,7 @@ export function FolderView({
             className={`state-toggle${visibleStates.has(state) ? " active" : ""}`}
             onClick={() => toggleState(state)}
           >
-            {state}
+            {t(state)}
           </button>
         ))}
         {selectedNode && (
@@ -462,9 +476,9 @@ export function FolderView({
       <div className="folder-head folder-column-head">
         {summary.roots.map((root, index) => (
           <div className="folder-columns" key={`cols-${root}-${index}`}>
-            <span className="folder-column-name">Name</span>
-            <span className="folder-size">Size</span>
-            <span className="folder-mtime">Modified</span>
+            <span className="folder-column-name">{t("Name")}</span>
+            <span className="folder-size">{t("Size")}</span>
+            <span className="folder-mtime">{t("Modified")}</span>
           </div>
         ))}
       </div>
@@ -509,7 +523,7 @@ export function FolderView({
                           ? `${node.path}${node.is_dir ? "/" : ""}\n${formatSize(
                               entry.size,
                             )}\n${formatMtime(entry.mtime_ms)}`
-                          : `${node.path} (missing here)`
+                          : `${node.path} (${t("missing here")})`
                       }
                     >
                       {side === 0 ? (
@@ -519,7 +533,7 @@ export function FolderView({
                           <button
                             type="button"
                             className={`folder-mark${marked.has(node.id) ? " on" : ""}`}
-                            title="Mark this file for comparison"
+                            title={t("Mark this file for comparison")}
                             onClick={(event) => {
                               event.stopPropagation();
                               toggleMark(node);
@@ -573,25 +587,35 @@ export function FolderView({
       </div>
       <div className="folder-status">
         <span>
-          {summary.counts.files} files · {summary.counts.modified} modified ·{" "}
-          {summary.counts.new} new · {summary.counts.missing} missing
-          {summary.counts.errors ? ` · ${summary.counts.errors} errors` : ""}
+          {t(
+            "{files} files · {modified} modified · {new} new · {missing} missing",
+            {
+              files: summary.counts.files,
+              modified: summary.counts.modified,
+              new: summary.counts.new,
+              missing: summary.counts.missing,
+            },
+          )}
+          {summary.counts.errors
+            ? ` · ${t("{count} errors", { count: summary.counts.errors })}`
+            : ""}
         </span>
         <span className="folder-timing">
-          {summary.node_count} entries · {summary.elapsed_ms} ms
+          {tp("{count} entry", "{count} entries", summary.node_count)} ·{" "}
+          {summary.elapsed_ms} ms
         </span>
       </div>
       {pendingDelete && (
         <div className="modal-backdrop">
           <div className="close-prompt" role="dialog" aria-modal="true">
-            <h3>Delete file</h3>
+            <h3>{t("Delete file")}</h3>
             <p>
-              Move <strong>{pendingDelete.node.name}</strong> to the trash?
+              {t("Move {name} to the trash?", { name: pendingDelete.node.name })}
             </p>
             <div className="close-actions">
-              <button onClick={() => setPendingDelete(null)}>Cancel</button>
+              <button onClick={() => setPendingDelete(null)}>{t("Cancel")}</button>
               <button className="danger" onClick={() => void deleteSelected()}>
-                Move to trash
+                {t("Move to trash")}
               </button>
             </div>
           </div>

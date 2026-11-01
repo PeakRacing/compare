@@ -648,6 +648,35 @@ const codeHighlightStyle = HighlightStyle.define([
 /** Compartment holding the language support for one pane. */
 export const languageCompartment = new Compartment();
 
+/** Compartment holding CodeMirror's own UI phrases (search panel, go to line). */
+export const phrasesCompartment = new Compartment();
+
+/** CodeMirror UI phrases for a locale; keeps the search panel bilingual. */
+export function editorPhrases(locale: string): Extension {
+  const chinese = locale === "zh-CN";
+  return EditorState.phrases.of({
+      Find: chinese ? "查找" : "Find",
+      Replace: chinese ? "替换" : "Replace",
+      next: chinese ? "下一个" : "next",
+      previous: chinese ? "上一个" : "previous",
+      all: chinese ? "全部" : "all",
+      "match case": chinese ? "区分大小写" : "match case",
+      regexp: chinese ? "正则" : "regexp",
+      "by word": chinese ? "全词匹配" : "by word",
+      replace: chinese ? "替换" : "replace",
+      "replace all": chinese ? "全部替换" : "replace all",
+      close: chinese ? "关闭" : "close",
+      "Go to line": chinese ? "跳转到行" : "Go to line",
+      go: chinese ? "跳转" : "go",
+      "current position": chinese ? "当前位置" : "current position",
+      "on line": chinese ? "在行" : "on line",
+      "replaced match on line $": chinese ? "已替换第 $ 行" : "replaced match on line $",
+      "replaced $ matches on line $": chinese ? "已替换第 $ 行的 $ 处" : "replaced $ matches on line $",
+      "Did not find anything": chinese ? "未找到" : "Did not find anything",
+    });
+}
+
+
 const languageLoads = new Map<string, Promise<Extension | null>>();
 
 /** Resolve a file name to a CodeMirror language, loading its grammar lazily. */
@@ -671,6 +700,7 @@ export function loadLanguageFor(path: string): Promise<Extension | null> {
 export function paneExtensions(
   readonly: boolean,
   viewOptions: ViewOptions,
+  locale: string,
 ): Extension[] {
   return [
     viewOptionsCompartment.of(viewOptionExtensions(viewOptions)),
@@ -678,6 +708,7 @@ export function paneExtensions(
     sharedTheme,
     syntaxHighlighting(codeHighlightStyle),
     languageCompartment.of([]),
+    phrasesCompartment.of(editorPhrases(locale)),
     makeHighlightField(),
     makeCharField(),
     makeFindField(),

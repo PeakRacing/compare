@@ -41,6 +41,11 @@ body,
   border-bottom: 1px solid var(--border);
   background: linear-gradient(180deg, #121822, #0e1219);
   flex: 0 0 auto;
+  flex-wrap: wrap;
+}
+
+.toolbar > * {
+  flex-shrink: 0;
 }
 
 .brand {
@@ -86,6 +91,7 @@ button {
   font-size: 12.5px;
   font-weight: 550;
   cursor: pointer;
+  white-space: nowrap;
   transition:
     background 120ms ease,
     border-color 120ms ease;
@@ -333,6 +339,11 @@ button.primary:hover:not(:disabled) {
   border-bottom: 1px solid var(--border);
   background: #0f141b;
   flex: 0 0 auto;
+  flex-wrap: wrap;
+}
+
+.diffbar > * {
+  flex-shrink: 0;
 }
 
 .diffbar button {
