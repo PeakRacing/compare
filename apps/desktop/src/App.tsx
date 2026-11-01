@@ -164,6 +164,12 @@ type AskPrompt = {
   onConfirm: () => void;
 };
 
+type ConsoleEntry = {
+  at: number;
+  level: "info" | "error";
+  message: string;
+};
+
 type TabSnapshot = {
   id: number;
   title: string;
@@ -175,6 +181,8 @@ type TabSnapshot = {
   images: ImagePair | null;
   paneLabels: Partial<Record<PaneSide, string>>;
   syncPoints: SyncPoint[];
+  consoleEntries: ConsoleEntry[];
+  consoleOpen: boolean;
   leftPath: string | null;
   rightPath: string | null;
   localPath: string | null;
@@ -195,6 +203,7 @@ type RecentEntry = {
 const RECENT_KEY = "ccmp.recent";
 const RECENT_LIMIT = 10;
 const SYNC_ANCHOR = 0.5;
+const CONSOLE_LIMIT = 200;
 
 function recentKey(entry: RecentEntry): string {
   return `${entry.kind}:${entry.paths.join("|")}`;
@@ -1008,6 +1017,8 @@ export default function App() {
   const [pair, setPair] = useState<PairView | null>(null);
   const [inlineMarks, setInlineMarks] = useState<Record<number, CharMark[]>>({});
   const [triple, setTriple] = useState<TripleView | null>(null);
+  const [consoleEntries, setConsoleEntries] = useState<ConsoleEntry[]>([]);
+  const [consoleOpen, setConsoleOpen] = useState(false);
   const [folder, setFolder] = useState<FolderSummary | null>(null);
   const [folderBusy, setFolderBusy] = useState(false);
   const [vc, setVc] = useState<VcStatus | null>(null);
@@ -1075,6 +1086,10 @@ export default function App() {
   const [recent, setRecent] = useState<RecentEntry[]>(() => loadRecent());
   const textFiltersRef = useRef<string[]>([]);
   const syncPointsRef = useRef<SyncPoint[]>([]);
+  const consoleEntriesRef = useRef<ConsoleEntry[]>([]);
+  const consoleOpenRef = useRef(false);
+  consoleEntriesRef.current = consoleEntries;
+  consoleOpenRef.current = consoleOpen;
   const [elapsed, setElapsed] = useState<number | null>(null);
   const [resync, setResync] = useState<Resync | null>(null);
   const [activeChange, setActiveChange] = useState(-1);
@@ -1395,6 +1410,8 @@ export default function App() {
       images,
       paneLabels: paneLabelsRef.current,
       syncPoints: syncPointsRef.current,
+      consoleEntries: consoleEntriesRef.current,
+      consoleOpen: consoleOpenRef.current,
       leftPath: activePair?.left.path ?? leftPath,
       rightPath: activePair?.right.path ?? rightPath,
       localPath: activeTriple?.local.path ?? localPath,
@@ -1501,6 +1518,10 @@ export default function App() {
     setImages(snapshot.images);
     setPaneLabels(snapshot.paneLabels);
     updateSyncPoints(snapshot.syncPoints);
+    consoleEntriesRef.current = snapshot.consoleEntries;
+    consoleOpenRef.current = snapshot.consoleOpen;
+    setConsoleEntries(snapshot.consoleEntries);
+    setConsoleOpen(snapshot.consoleOpen);
     setLeftPath(snapshot.leftPath);
     setRightPath(snapshot.rightPath);
     setLocalPath(snapshot.localPath);
@@ -1568,6 +1589,10 @@ export default function App() {
     setRemotePath(null);
     setPaneLabels({});
     updateSyncPoints([]);
+    consoleEntriesRef.current = [];
+    consoleOpenRef.current = false;
+    setConsoleEntries([]);
+    setConsoleOpen(false);
     setCursors({});
     setActiveChange(-1);
     setActiveSide("left");
@@ -2332,6 +2357,12 @@ export default function App() {
     try {
       const meta = await invoke<DocMeta>("save_doc", { docId });
       updateDoc(docId, meta);
+      if (tripleRef.current?.merged.docId === docId) {
+        logConsole(
+          "info",
+          t("Saved {name}", { name: pathName(latest.path) }),
+        );
+      }
     } catch (err) {
       fail(err);
     } finally {
@@ -2542,6 +2573,33 @@ export default function App() {
     setActiveChange(-1);
   }
 
+  function logConsole(level: "info" | "error", message: string) {
+    const next = [
+      ...consoleEntriesRef.current.slice(-(CONSOLE_LIMIT - 1)),
+      { at: Date.now(), level, message },
+    ];
+    consoleEntriesRef.current = next;
+    consoleOpenRef.current = true;
+    setConsoleEntries(next);
+    setConsoleOpen(true);
+  }
+
+  async function copyConsole() {
+    const text = consoleEntriesRef.current
+      .map((entry) => {
+        const time = new Date(entry.at).toLocaleTimeString();
+        return `[${time}] ${entry.message}`;
+      })
+      .join("\n");
+    if (!text) return;
+    try {
+      await writeText(text);
+      setNotice(t("Merge log copied to the clipboard."));
+    } catch (err) {
+      fail(err);
+    }
+  }
+
   async function autoMerge() {
     const current = tripleRef.current;
     if (!current) return;
@@ -2558,13 +2616,16 @@ export default function App() {
         mergedId: current.merged.docId,
         remoteId: current.remote.docId,
       });
-      applyMergedView(
-        result,
-        result.unresolved
-          ? `Auto-merged ${result.applied} chunk(s); ${result.unresolved} conflict(s) remain`
-          : `Auto-merged ${result.applied} chunk(s)`,
-      );
+      const message = result.unresolved
+        ? t("Auto-merged {count} chunk(s); {conflicts} conflict(s) remain", {
+            count: result.applied,
+            conflicts: result.unresolved,
+          })
+        : t("Auto-merged {count} chunk(s)", { count: result.applied });
+      logConsole("info", message);
+      applyMergedView(result, message);
     } catch (err) {
+      logConsole("error", t("Auto-merge failed: {message}", { message: String(err) }));
       fail(err);
     } finally {
       setBusy(false);
@@ -2607,15 +2668,23 @@ export default function App() {
         side,
         resolve,
       });
-      const verb = resolve ? "Resolved" : "Pulled";
-      const suffix = result.unresolved
-        ? `; ${result.unresolved} conflict(s) remain`
-        : "";
-      applyMergedView(
-        result,
-        `${verb} ${result.applied} chunk(s) from ${side}${suffix}`,
-      );
+      const sideLabel = t(side);
+      const message = result.unresolved
+        ? t("{verb} {count} chunk(s) from {side}; {conflicts} conflict(s) remain", {
+            verb: resolve ? t("Resolved") : t("Pulled"),
+            count: result.applied,
+            side: sideLabel,
+            conflicts: result.unresolved,
+          })
+        : t("{verb} {count} chunk(s) from {side}", {
+            verb: resolve ? t("Resolved") : t("Pulled"),
+            count: result.applied,
+            side: sideLabel,
+          });
+      logConsole("info", message);
+      applyMergedView(result, message);
     } catch (err) {
+      logConsole("error", t("Merge all failed: {message}", { message: String(err) }));
       fail(err);
     } finally {
       setBusy(false);
@@ -3804,6 +3873,13 @@ export default function App() {
               <option value="local:1">{t("Resolve all with local")}</option>
               <option value="remote:1">{t("Resolve all with remote")}</option>
             </select>
+            <button
+              className={consoleOpen ? "state-toggle active" : "state-toggle"}
+              title={t("Show or hide the merge log")}
+              onClick={() => setConsoleOpen((open) => !open)}
+            >
+              {t("Log")}
+            </button>
           </>
         ) : (
           <>
@@ -4244,6 +4320,49 @@ export default function App() {
             </div>
           )}
         </main>
+      )}
+
+      {mode === "triple" && consoleOpen && (
+        <section className="merge-console" aria-label={t("Merge log")}>
+          <header className="console-head">
+            <strong>{t("Merge log")}</strong>
+            <span className="console-count">{consoleEntries.length}</span>
+            <span className="console-spacer" />
+            <button
+              disabled={consoleEntries.length === 0}
+              onClick={() => void copyConsole()}
+            >
+              {t("Copy")}
+            </button>
+            <button
+              disabled={consoleEntries.length === 0}
+              onClick={() => {
+                consoleEntriesRef.current = [];
+                setConsoleEntries([]);
+              }}
+            >
+              {t("Clear")}
+            </button>
+            <button onClick={() => setConsoleOpen(false)}>{t("Close")}</button>
+          </header>
+          <div className="console-body">
+            {consoleEntries.length === 0 ? (
+              <span className="console-empty">{t("No log entries yet")}</span>
+            ) : (
+              consoleEntries.map((entry, index) => (
+                <div
+                  className={`console-entry console-${entry.level}`}
+                  key={`${entry.at}-${index}`}
+                >
+                  <span className="console-time">
+                    {new Date(entry.at).toLocaleTimeString()}
+                  </span>
+                  <span className="console-message">{entry.message}</span>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
       )}
 
       {mode === "image" ? (

@@ -21,6 +21,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | Copy/delete change above/below | done (Change… menu: copy above/below in both directions, delete above/below) |
 | File | Next/prev change, diff, conflict | done (change + conflict navigation; prev/next-diff shortcut pending) |
 | File | Merge all left/right/all | done (auto-merge, pull all, resolve all) |
+| File | Merge console with copy/clear | done (per-tab merge log of auto-merge/merge-all/save events with error highlighting, copy and clear) |
 | File | Sync points | done (add/clear at active line; segment-aligned diff) |
 | File | Find/replace with regex/case/wrap, cross-pane | partial (per-pane CM6 panel for replace; all-pane find bar with case/regex, counts and F3 navigation) |
 | File | Go to line | done |

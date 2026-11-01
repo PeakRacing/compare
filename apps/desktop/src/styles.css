@@ -293,6 +293,72 @@ button.primary:hover:not(:disabled) {
   overflow: hidden;
 }
 
+.merge-console {
+  position: fixed;
+  right: 0;
+  bottom: 27px;
+  left: 0;
+  z-index: 18;
+  display: flex;
+  flex-direction: column;
+  height: 188px;
+  border-top: 1px solid var(--border-3);
+  background: var(--panel-2);
+  box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.28);
+}
+
+.console-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  font-size: 11.5px;
+  flex: 0 0 auto;
+}
+
+.console-count {
+  color: var(--muted-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.console-spacer {
+  flex: 1;
+}
+
+.console-head button {
+  padding: 3px 9px;
+  font-size: 11px;
+}
+
+.console-body {
+  flex: 1;
+  overflow: auto;
+  padding: 4px 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.console-entry {
+  display: flex;
+  gap: 8px;
+}
+
+.console-time {
+  color: var(--muted-3);
+  flex: none;
+}
+
+.console-error .console-message {
+  color: var(--danger);
+}
+
+.console-empty {
+  color: var(--muted-3);
+}
+
 .statusbar .status-sep {
   opacity: 0.4;
 }
