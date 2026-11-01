@@ -27,6 +27,10 @@ import { ImagePairView, type ImageInfo } from "./ImageView";
 import { PatchDialog } from "./PatchDialog";
 import { HelpDialog } from "./HelpDialog";
 import { useI18n } from "./i18n";
+import { Icon } from "./ui/Icon";
+import { IconButton } from "./ui/IconButton";
+import { Menu } from "./ui/Menu";
+import { Popover } from "./ui/Popover";
 
 type ScanOptions = {
   ignore_case: boolean;
@@ -1139,6 +1143,7 @@ export default function App() {
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
+  const [folderOptionsOpen, setFolderOptionsOpen] = useState(false);
   const [closePromptDocs, setClosePromptDocs] = useState<DocView[]>([]);
   const [askPrompt, setAskPrompt] = useState<AskPrompt | null>(null);
   const [inactiveTabs, setInactiveTabs] = useState<TabSnapshot[]>([]);
@@ -3501,7 +3506,6 @@ export default function App() {
   const localDoc = triple?.local ?? null;
   const mergedDoc = triple?.merged ?? null;
   const remoteDoc = triple?.remote ?? null;
-  const dirty = docsList().some((doc) => doc.dirty);
   const syncHighlights = (side: "base" | "target"): Highlight[] =>
     syncPoints.map((point) => {
       const line = side === "base" ? point.base : point.target;
@@ -3557,30 +3561,32 @@ export default function App() {
         ) : null}
         {doc ? (
           <span className="pane-actions">
-            <button
+            <IconButton
+              icon="save"
+              label={t("Save this file")}
               title={t("Save this file")}
+              disabled={!doc.dirty}
               onClick={() => void saveDoc(doc.docId)}
-            >
-              {t("Save")}
-            </button>
-            <button
+            />
+            <IconButton
+              icon="file"
+              label={t("Save as…")}
               title={t("Save as…")}
               onClick={() => void saveDocAs(doc.docId)}
-            >
-              {t("Save as")}
-            </button>
-            <button
+            />
+            <IconButton
+              icon="refresh"
+              label={t("Reload from disk")}
               title={t("Reload from disk")}
+              disabled={!doc.dirty}
               onClick={() => void revertDoc(doc.docId)}
-            >
-              {t("Revert")}
-            </button>
-            <button
+            />
+            <IconButton
+              icon={doc.readonly ? "lock" : "unlock"}
+              label={doc.readonly ? t("Make writable") : t("Lock")}
               title={doc.readonly ? t("Make writable") : t("Lock")}
               onClick={() => void toggleReadonly(doc.docId, !doc.readonly)}
-            >
-              {doc.readonly ? t("Writable") : t("Lock")}
-            </button>
+            />
           </span>
         ) : null}
       </div>
@@ -3633,248 +3639,119 @@ export default function App() {
     );
   }
 
-  function picker(
-    side: PaneSide,
-    labelText: string,
-    value: string | null,
-  ) {
+  function sideChip(side: PaneSide, value: string | null, labelText: string) {
+    const doc = docForSide(side);
     return (
-      <div className="file-picker" key={side}>
-        <button onClick={() => void pick(side)}>{t(labelText)}</button>
-        <span className="path" title={value ?? ""}>
-          {value ? value.split(/[\\/]/).pop() : t("no file")}
+      <button
+        className="side-chip"
+        key={side}
+        title={value ?? t(labelText)}
+        onClick={() => void pick(side)}
+      >
+        <Icon name="file" size={15} />
+        <span className="side-chip-name">
+          {value ? value.split(/[\\/]/).pop() : t(labelText)}
         </span>
-      </div>
+        {doc?.dirty ? <span className="dirty-dot" /> : null}
+      </button>
     );
   }
 
   return (
     <div className="app">
-      <header className="toolbar">
+      <header className="appbar">
         <div className="brand">
           <span className="brand-mark">◧</span>
           <span>CodeComparison</span>
         </div>
-        <button onClick={() => setNewOpen(true)}>{t("New…")}</button>
-        <button onClick={() => void saveComparison()}>{t("Save cmp…")}</button>
-        <select
-          className="recent-select"
-          value=""
-          title={t("Recent comparisons")}
-          onChange={(event) => openRecent(event.target.value)}
-        >
-          <option value="">{t("Recent…")}</option>
-          {recent.map((entry) => (
-            <option key={recentKey(entry)} value={recentKey(entry)}>
-              {recentLabel(entry)}
-            </option>
-          ))}
-          {recent.length > 0 && (
-            <option value="__clear__">{t("Clear recent")}</option>
-          )}
-        </select>
-        <button
-          className="help-button"
+        <div className="appbar-group">
+          <Menu
+            icon="diff"
+            label={t("Compare")}
+            showChevron
+            title={t("New comparison")}
+            width={246}
+            items={[
+              { id: "files", label: t("Compare files…"), icon: "file" },
+              { id: "folders", label: t("Compare folders…"), icon: "folder" },
+              { id: "vc", label: t("Version control"), icon: "branch" },
+              { id: "images", label: t("Compare images…"), icon: "image" },
+              "separator",
+              { id: "new", label: t("New comparison tab"), icon: "plus" },
+            ]}
+            onSelect={(id) => {
+              if (id === "files" || id === "new") void newComparison();
+              else if (id === "folders") void openFolders(2);
+              else if (id === "vc") void openVc();
+              else if (id === "images") {
+                setMode("image");
+                setImages(null);
+              }
+            }}
+          />
+          <Menu
+            label={t("Recent")}
+            showChevron
+            title={t("Recent comparisons")}
+            width={280}
+            items={
+              recent.length === 0
+                ? [{ id: "empty", label: t("No recent comparisons"), disabled: true }]
+                : recent.slice(0, 8).map((entry) => ({
+                    id: `recent:${recentKey(entry)}`,
+                    label: recentLabel(entry),
+                  }))
+            }
+            onSelect={(id) => {
+              if (id.startsWith("recent:")) openRecent(id.slice(7));
+            }}
+          />
+        </div>
+        <div className="appbar-spacer" />
+        <IconButton
+          icon="save"
+          label={t("Save comparison…")}
+          title={t("Save comparison…")}
+          disabled={saving}
+          onClick={() => void saveComparison()}
+        />
+        <IconButton
+          icon={
+            viewOptions.theme === "system"
+              ? "monitor"
+              : resolvedTheme === "dark"
+                ? "moon"
+                : "sun"
+          }
+          label={t("Theme")}
+          title={t("Theme")}
+          onClick={() =>
+            updateViewOptions({
+              theme:
+                viewOptions.theme === "system"
+                  ? "light"
+                  : viewOptions.theme === "light"
+                    ? "dark"
+                    : "system",
+            })
+          }
+        />
+        <IconButton
+          icon="settings"
+          label={t("Preferences")}
+          title={t("Preferences")}
+          onClick={() => setPrefsOpen(true)}
+        />
+        <IconButton
+          icon="help"
+          label={t("Help (F1)")}
           title={t("Help (F1)")}
           onClick={() => setHelpOpen(true)}
-        >
-          ?
-        </button>
-        {mode === "vc" ? (
-          <>
-            <button disabled={vcBusy} onClick={() => void openVc()}>
-              {vcBusy ? t("Loading…") : t("Open repository…")}
-            </button>
-            <button disabled={!vc || vcBusy} onClick={() => void refreshVc()}>
-              {t("Refresh")}
-            </button>
-            <span className="path" title={vc?.root ?? ""}>
-              {vc
-                ? `${vc.root.split(/[\\/]/).filter(Boolean).pop()}${
-                    vc.branch ? ` · ${vc.branch}` : ""
-                  } (${vc.vcs})`
-                : t("no repository")}
-            </span>
-            <button onClick={() => void backToFiles()}>{t("Files")}</button>
-            <button onClick={() => setPrefsOpen(true)}>{t("Prefs…")}</button>
-          </>
-        ) : mode === "folder" ? (
-          <>
-            <button disabled={folderBusy} onClick={() => void openFolders(2)}>
-              {folderBusy ? t("Scanning…") : t("Choose folders…")}
-            </button>
-            <button disabled={folderBusy} onClick={() => void openFolders(3)}>
-              {t("3 folders…")}
-            </button>
-            <button
-              disabled={!folder || folderBusy}
-              onClick={() => void refreshFolders()}
-            >
-              {t("Refresh")}
-            </button>
-            <span className="folder-options">
-              <label
-                className="folder-option"
-                title={t("Match file names case-insensitively")}
-              >
-                <input
-                  type="checkbox"
-                  checked={folderOptions.ignore_case}
-                  onChange={(event) =>
-                    updateFolderOptions({ ignore_case: event.target.checked })
-                  }
-                />
-                {t("case")}
-              </label>
-              <label className="folder-option" title={t("Ignore symbolic links")}>
-                <input
-                  type="checkbox"
-                  checked={folderOptions.ignore_symlinks}
-                  onChange={(event) =>
-                    updateFolderOptions({
-                      ignore_symlinks: event.target.checked,
-                    })
-                  }
-                />
-                {t("links")}
-              </label>
-              <label
-                className="folder-option"
-                title={t("Compare only size and mtime")}
-              >
-                <input
-                  type="checkbox"
-                  checked={folderOptions.shallow}
-                  onChange={(event) =>
-                    updateFolderOptions({ shallow: event.target.checked })
-                  }
-                />
-                {t("shallow")}
-              </label>
-              <input
-                className="folder-filter"
-                placeholder={t("filters (*.log, *.tmp)")}
-                value={filterText}
-                onChange={(event) => setFilterText(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") applyFolderFilters();
-                }}
-                onBlur={applyFolderFilters}
-              />
-            </span>
-            <span className="path" title={folder?.roots.join("\n") ?? ""}>
-              {folder
-                ? folder.roots
-                    .map((root) => root.split(/[\\/]/).pop())
-                    .join("  vs  ")
-                : t("no folders")}
-            </span>
-            <button onClick={() => void backToFiles()}>{t("Files")}</button>
-            <button onClick={() => setPrefsOpen(true)}>{t("Prefs…")}</button>
-          </>
-        ) : mode === "image" ? (
-          <>
-            {picker("left", "Open left…", leftPath)}
-            {picker("right", "Open right…", rightPath)}
-            <button disabled={busy} onClick={() => void compare()}>
-              {t("Compare")}
-            </button>
-            <button onClick={() => void backToFiles()}>{t("Files")}</button>
-            <button onClick={() => void openFolders()}>{t("Folders…")}</button>
-            <button onClick={() => (vc ? setMode("vc") : void openVc())}>
-              {vc ? "VC" : t("VC…")}
-            </button>
-            <button onClick={() => setPrefsOpen(true)}>{t("Prefs…")}</button>
-          </>
-        ) : (
-          <>
-            {mode === "triple" ? (
-              <>
-                {picker("local", "Local…", localPath)}
-                {picker("merged", "Merged…", mergedPath)}
-                {picker("remote", "Remote…", remotePath)}
-              </>
-            ) : (
-              <>
-                {picker("left", "Open left…", leftPath)}
-                {picker("right", "Open right…", rightPath)}
-              </>
-            )}
-            <button
-              className={mode === "triple" ? "primary" : ""}
-              title={t("Toggle three-way comparison")}
-              onClick={() => {
-                setMode((prev) => (prev === "triple" ? "pair" : "triple"));
-                setActiveChange(-1);
-              }}
-            >
-              {t("3-way")}
-            </button>
-            <button
-              className={mode === "pair" ? "primary" : ""}
-              disabled={busy}
-              onClick={() => void compare()}
-            >
-              {busy ? t("Comparing…") : t("Compare")}
-            </button>
-            <button
-              disabled={!dirty || saving}
-              title={t("Save all modified panes (Ctrl+S)")}
-              onClick={() => void saveAll()}
-            >
-              {saving ? t("Saving…") : t("Save all")}
-            </button>
-            <button
-              title={t("Open folder comparison")}
-              onClick={() => void openFolders()}
-            >
-              {t("Folders…")}
-            </button>
-            <button
-              title={
-                vc
-                  ? t("Back to version control view")
-                  : t("Open version control view")
-              }
-              onClick={() => (vc ? setMode("vc") : void openVc())}
-            >
-              {vc ? "VC" : t("VC…")}
-            </button>
-            {(pair || triple) && (
-              <div className="counts">
-                {mode === "triple" && triple ? (
-                  <>
-                    <span className={conflictCount ? "removed" : ""}>
-                      {tp(
-                        "{count} conflict",
-                        "{count} conflicts",
-                        conflictCount,
-                      )}
-                    </span>
-                    <span className="timing">
-                      {tp("{count} change", "{count} changes", tripleChanges.length)}
-                    </span>
-                    <span className="timing">
-                      {elapsed?.toFixed(0) ?? "—"} ms
-                    </span>
-                  </>
-                ) : pair ? (
-                  <>
-                    <span className="added">+{pair.added}</span>
-                    <span className="removed">−{pair.removed}</span>
-                    <span className="timing">
-                      {elapsed?.toFixed(0) ?? "—"} ms
-                    </span>
-                  </>
-                ) : null}
-              </div>
-            )}
-          </>
-        )}
+        />
       </header>
 
       {(hasView || inactiveTabs.length > 0) && (
-        <div className="tabbar">
+        <div className="tabstrip">
           {[
             ...inactiveTabs.map((tab) => ({ id: tab.id, title: tab.title, tab })),
             { id: currentTabId.current, title: tabTitle, tab: null },
@@ -3882,30 +3759,56 @@ export default function App() {
             .sort((a, b) => a.id - b.id)
             .map(({ id, title, tab }) =>
               tab ? (
-                <div className="tab" key={id} title={title}>
+                <div className="tab-item" key={id} title={title}>
                   <button
                     className="tab-label"
                     onClick={() => void switchTab(tab)}
                   >
-                    {title}
+                    <Icon
+                      name={
+                        tab.mode === "folder"
+                          ? "folder"
+                          : tab.mode === "vc"
+                            ? "branch"
+                            : tab.mode === "image"
+                              ? "image"
+                              : "file"
+                      }
+                      size={14}
+                    />
+                    <span>{title}</span>
                   </button>
                   <button
                     className="tab-close"
                     title={t("Close tab")}
                     onClick={() => closeTab(tab)}
                   >
-                    ×
+                    <Icon name="close" size={13} />
                   </button>
                 </div>
               ) : (
-                <div className="tab tab-active" key={id} title={title}>
-                  <span className="tab-label">{title}</span>
+                <div className="tab-item tab-active" key={id} title={title}>
+                  <span className="tab-label">
+                    <Icon
+                      name={
+                        mode === "folder"
+                          ? "folder"
+                          : mode === "vc"
+                            ? "branch"
+                            : mode === "image"
+                              ? "image"
+                              : "file"
+                      }
+                      size={14}
+                    />
+                    <span>{title}</span>
+                  </span>
                   <button
                     className="tab-close"
                     title={t("Close tab")}
                     onClick={closeCurrentTab}
                   >
-                    ×
+                    <Icon name="close" size={13} />
                   </button>
                 </div>
               ),
@@ -3915,392 +3818,534 @@ export default function App() {
             title={t("New comparison tab")}
             onClick={() => void newComparison()}
           >
-            +
+            <Icon name="plus" size={15} />
           </button>
         </div>
       )}
 
-      {(mode === "pair" || mode === "triple") && (
-        <div className="diffbar">
-        <button
-          disabled={!changes.length}
-          title={t("Previous change (Alt+Up / Ctrl+E)")}
-          onClick={() => goToChange(-1)}
-        >
-          ◀ {t("Prev")}
-        </button>
-        <button
-          disabled={!changes.length}
-          title={t("Next change (Alt+Down / Ctrl+D)")}
-          onClick={() => goToChange(1)}
-        >
-          {t("Next")} ▶
-        </button>
-        <span className="change-count">
-          {changes.length
-            ? activeChange >= 0
-              ? `${activeChange + 1} / ${tp(
-                  "{count} change",
-                  "{count} changes",
-                  changes.length,
-                )}`
-              : tp("{count} change", "{count} changes", changes.length)
-            : t("no changes")}
-        </span>
-        <span className="diffbar-gap" />
-        {mode === "triple" ? (
-          <>
-            <button
-              disabled={!changes.length}
-              title={t("Take the local version for this chunk")}
-              onClick={() => useSide("local")}
-            >
-              {t("Use local ◀")}
-            </button>
-            <button
-              disabled={!changes.length}
-              title={t("Take the remote version for this chunk")}
-              onClick={() => useSide("remote")}
-            >
-              {t("Use remote ▶")}
-            </button>
-            <button
-              disabled={!triple || busy}
-              title={t(
-                "Apply every non-conflicting local and remote change to the middle pane",
+      {(mode === "pair" || mode === "triple") && (pair || triple) && (
+        <>
+          <div className="sessionbar">
+            <div className="session-chips">
+              {mode === "triple" ? (
+                <>
+                  {sideChip("local", localPath, "Open local…")}
+                  {sideChip("merged", mergedPath, "Open merged…")}
+                  {sideChip("remote", remotePath, "Open remote…")}
+                </>
+              ) : (
+                <>
+                  {sideChip("left", leftPath, "Open left…")}
+                  <IconButton
+                    icon="swap"
+                    size="sm"
+                    label={t("Swap sides")}
+                    title={t("Swap sides")}
+                    disabled={!pair}
+                    onClick={() => void swapFiles()}
+                  />
+                  {sideChip("right", rightPath, "Open right…")}
+                </>
               )}
-              onClick={() => void autoMerge()}
-            >
-              {t("Auto-merge")}
-            </button>
-            <select
-              className="merge-select"
-              disabled={!triple || busy}
-              value=""
-              title={t("Apply all changes from one side")}
-              onChange={(event) => {
-                const [side, resolve] = event.target.value.split(":");
-                event.target.value = "";
-                if (side === "local" || side === "remote") {
-                  void mergeAll(side, resolve === "1");
-                }
-              }}
-            >
-              <option value="">{t("Merge all…")}</option>
-              <option value="local:0">{t("Pull all from local")}</option>
-              <option value="remote:0">{t("Pull all from remote")}</option>
-              <option value="local:1">{t("Resolve all with local")}</option>
-              <option value="remote:1">{t("Resolve all with remote")}</option>
-            </select>
-            <button
-              className={consoleOpen ? "state-toggle active" : "state-toggle"}
-              title={t("Show or hide the merge log")}
-              onClick={() => setConsoleOpen((open) => !open)}
-            >
-              {t("Log")}
-            </button>
-          </>
-        ) : (
-          <>
-            <button
-              disabled={!changes.length}
-              title={t("Copy this change to the right pane")}
-              onClick={() => copyChunk("leftToRight")}
-            >
-              {t("Copy →")}
-            </button>
-            <button
-              disabled={!changes.length}
-              title={t("Copy this change to the left pane")}
-              onClick={() => copyChunk("rightToLeft")}
-            >
-              {t("← Copy")}
-            </button>
-            <button
-              disabled={!changes.length}
-              title={t("Delete this change on the {side} pane", {
-                side: t(activeSide),
-              })}
-              onClick={deleteChange}
-            >
-              {t("Delete change")}
-            </button>
-            <select
-              className="merge-select"
-              value=""
-              disabled={!changes.length}
-              title={t("Copy or delete the change above or below the current one")}
-              onChange={(event) => {
-                const action = event.target.value;
-                event.target.value = "";
-                runChunkAction(action);
-              }}
-            >
-              <option value="">{t("Change…")}</option>
-              <option value="copyAbove">{t("Copy above →")}</option>
-              <option value="copyBelow">{t("Copy below →")}</option>
-              <option value="copyAboveBack">{t("← Copy above")}</option>
-              <option value="copyBelowBack">{t("← Copy below")}</option>
-              <option value="deleteAbove">{t("Delete above")}</option>
-              <option value="deleteBelow">{t("Delete below")}</option>
-            </select>
-          </>
-        )}
-        {mode === "pair" ? (
-          <span className="file-actions">
-            <button
-              title={t("Swap the two panes (Alt+\\)")}
-              onClick={() => void swapFiles()}
-            >
-              ⇄
-            </button>
-            <button
-              disabled={!pair}
-              title={t("Copy the whole left file over the right one")}
-              onClick={() => void pushFile("left")}
-            >
-              {t("Push →")}
-            </button>
-            <button
-              disabled={!pair}
-              title={t("Copy the whole right file over the left one")}
-              onClick={() => void pushFile("right")}
-            >
-              {t("← Pull")}
-            </button>
-            <button
-              title={t("Move the active file to the trash")}
-              onClick={() => void deleteActiveFile()}
-            >
-              {t("Delete file")}
-            </button>
-            <button
-              title={t("Open the active file in its default application")}
-              onClick={() => void openActiveFile(false)}
-            >
-              {t("Open")}
-            </button>
-            <button
-              title={t("Copy the active file path")}
-              onClick={() => void copyActivePath()}
-            >
-              {t("Path")}
-            </button>
-          </span>
-        ) : null}
-        <span className="diffbar-gap" />
-        <label
-          className="diff-toggle"
-          title={t("Ignore blank-line-only changes")}
-        >
-          <input
-            type="checkbox"
-            checked={ignoreBlank}
-            onChange={(event) => applyIgnoreBlank(event.target.checked)}
-          />
-          {t("blanks")}
-        </label>
-        <input
-          className="text-filter"
-          title={t(
-            "Regular expressions removed before comparing (comma-separated)",
-          )}
-          placeholder={t("text filters")}
-          value={textFilterText}
-          onChange={(event) => setTextFilterText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              const filters = parseFilterList(textFilterText);
-              applyTextFilterText(filters.join(", "));
-            }
-          }}
-          onBlur={() => {
-            const filters = parseFilterList(textFilterText);
-            applyTextFilterText(filters.join(", "));
-          }}
-        />
-        <button
-          title={t("Open the preferences dialog")}
-          onClick={() => setPrefsOpen(true)}
-        >
-          {t("Prefs…")}
-        </button>
-        {mode === "pair" && (
-          <>
-            <button
-              title={t("Add a sync point at the active line")}
-              onClick={addSyncPoint}
-            >
-              {t("Add sync")}
-            </button>
-            {syncPoints.length > 0 && (
-              <button
-                title={t("Remove all sync points")}
-                onClick={clearSyncPoints}
-              >
-                {t("Clear sync ({count})", { count: syncPoints.length })}
+            </div>
+            <div className="session-controls">
+              <div className="segmented">
+                <button
+                  className={mode === "pair" ? "active" : ""}
+                  onClick={() => setMode("pair")}
+                >
+                  {t("Two panes")}
+                </button>
+                <button
+                  className={mode === "triple" ? "active" : ""}
+                  onClick={() => setMode("triple")}
+                >
+                  {t("3-way")}
+                </button>
+              </div>
+              <button className="btn-primary" onClick={() => void compare()}>
+                {t("Compare")}
               </button>
+              <IconButton
+                icon="save"
+                label={t("Save all")}
+                title={t("Save all")}
+                disabled={!pair && !triple}
+                onClick={() => void saveAll()}
+              />
+              <span className="session-stats">
+                {mode === "triple" && triple
+                  ? `${tp("{count} conflict", "{count} conflicts", conflictCount)} · ${triple.chunks.length} · ${triple.elapsed_ms} ms`
+                  : pair
+                    ? `+${pair.added} −${pair.removed} · ${pair.elapsed_ms} ms`
+                    : ""}
+              </span>
+            </div>
+          </div>
+
+          <div className="actionbar">
+            <IconButton
+              icon="chevron-left"
+              size="sm"
+              label={t("Previous change")}
+              title={t("Previous change")}
+              disabled={changes.length === 0}
+              onClick={() => goToChange(-1)}
+            />
+            <IconButton
+              icon="chevron-right"
+              size="sm"
+              label={t("Next change")}
+              title={t("Next change")}
+              disabled={changes.length === 0}
+              onClick={() => goToChange(1)}
+            />
+            <span className="change-count">
+              {activeChange >= 0 ? activeChange + 1 : 0} / {changes.length}
+            </span>
+            <span className="actionbar-sep" />
+            {mode === "triple" ? (
+              <>
+                <IconButton
+                  icon="arrow-left"
+                  size="sm"
+                  label={t("Use local")}
+                  title={t("Use local")}
+                  disabled={!triple}
+                  onClick={() => useSide("local")}
+                />
+                <IconButton
+                  icon="arrow-right"
+                  size="sm"
+                  label={t("Use remote")}
+                  title={t("Use remote")}
+                  disabled={!triple}
+                  onClick={() => useSide("remote")}
+                />
+                <button
+                  className="text-button"
+                  disabled={!triple}
+                  onClick={() => void autoMerge()}
+                >
+                  {t("Auto-merge")}
+                </button>
+                <Menu
+                  label={t("Merge all")}
+                  title={t("Merge all")}
+                  width={220}
+                  items={[
+                    { id: "local", label: t("Use local everywhere") },
+                    { id: "remote", label: t("Use remote everywhere") },
+                  ]}
+                  onSelect={(id) =>
+                    void mergeAll(id === "local" ? "local" : "remote", true)
+                  }
+                />
+                <IconButton
+                  icon="clipboard"
+                  size="sm"
+                  label={t("Merge log")}
+                  title={t("Merge log")}
+                  active={consoleOpen}
+                  onClick={() => setConsoleOpen((open) => !open)}
+                />
+              </>
+            ) : (
+              <>
+                <IconButton
+                  icon="arrow-right"
+                  size="sm"
+                  label={t("Copy →")}
+                  title={t("Copy →")}
+                  disabled={!pair}
+                  onClick={() => copyChunk("leftToRight")}
+                />
+                <IconButton
+                  icon="arrow-left"
+                  size="sm"
+                  label={t("← Copy")}
+                  title={t("← Copy")}
+                  disabled={!pair}
+                  onClick={() => copyChunk("rightToLeft")}
+                />
+                <IconButton
+                  icon="trash"
+                  size="sm"
+                  label={t("Delete change")}
+                  title={t("Delete change")}
+                  disabled={!pair}
+                  onClick={deleteChange}
+                />
+                <Menu
+                  icon="more"
+                  className="icon-menu"
+                  title={t("Change actions")}
+                  width={220}
+                  items={[
+                    { id: "copyAbove", label: t("Copy above") },
+                    { id: "copyBelow", label: t("Copy below") },
+                    { id: "copyBack", label: t("Copy back") },
+                    { id: "deleteAbove", label: t("Delete above") },
+                    { id: "deleteBelow", label: t("Delete below") },
+                  ]}
+                  onSelect={(id) => runChunkAction(id)}
+                />
+              </>
             )}
-            <button
-              title={t("Format as a unified patch")}
-              onClick={openPatch}
+            <span className="actionbar-spacer" />
+            <Popover
+              icon="search"
+              title={t("Find in every pane (Ctrl+Shift+F, F3)")}
+              open={findOpen}
+              onOpenChange={(open) => {
+                if (open) openFindAll();
+                else closeFind();
+              }}
+              width={380}
             >
-              {t("Patch")}
-            </button>
-          </>
-        )}
-        <button title={t("Find in active pane (Ctrl+F)")} onClick={findInActive}>
-          {t("Find…")}
-        </button>
-        <button
-          title={t("Find in every pane (Ctrl+Shift+F, F3)")}
-          onClick={openFindAll}
-        >
-          {t("Find all")}
-        </button>
-        <button
-          title={t("Go to line in active pane (Ctrl+I)")}
-          onClick={goToLine}
-        >
-          {t("Line…")}
-        </button>
-        {gotoValue !== null && (
-          <form
-            className="goto-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              jumpToLine();
-            }}
-          >
-            <input
-              autoFocus
-              value={gotoValue}
-              inputMode="numeric"
-              placeholder={t("line")}
-              onChange={(event) => setGotoValue(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setGotoValue(null);
+              <div className="find-row">
+                <input
+                  autoFocus
+                  className="find-input"
+                  placeholder={t("Find in every pane")}
+                  value={findQuery}
+                  onChange={(event) => setFindQuery(event.target.value)}
+                />
+                <span className="find-count">
+                  {findMatches.length === 0
+                    ? "0 / 0"
+                    : `${findIndex + 1} / ${findMatches.length}`}
+                </span>
+                <IconButton
+                  icon="chevron-left"
+                  size="sm"
+                  label={t("Previous match")}
+                  title={t("Previous match")}
+                  disabled={findMatches.length === 0}
+                  onClick={findPrevious}
+                />
+                <IconButton
+                  icon="chevron-right"
+                  size="sm"
+                  label={t("Next match")}
+                  title={t("Next match")}
+                  disabled={findMatches.length === 0}
+                  onClick={findNext}
+                />
+                <IconButton
+                  icon="close"
+                  size="sm"
+                  label={t("Close")}
+                  title={t("Close")}
+                  onClick={closeFind}
+                />
+              </div>
+              <div className="find-flags">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={findCase}
+                    onChange={(event) => setFindCase(event.target.checked)}
+                  />
+                  {t("Match case")}
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={findRegex}
+                    onChange={(event) => setFindRegex(event.target.checked)}
+                  />
+                  {t("Regex")}
+                </label>
+                <span className="find-hint">
+                  {t("F3 / Shift+F3 moves between matches")}
+                </span>
+              </div>
+            </Popover>
+            <Menu
+              icon="sliders"
+              className="icon-menu"
+              title={t("Display options")}
+              width={240}
+              items={[
+                { id: "wrap", label: t("Wrap long lines"), checked: viewOptions.wrap },
+                { id: "lines", label: t("Show line numbers"), checked: viewOptions.lineNumbers },
+                { id: "active", label: t("Highlight the current line"), checked: viewOptions.activeLine },
+                { id: "space", label: t("Show whitespace"), checked: viewOptions.whitespace },
+                "separator",
+                { id: "font-minus", label: t("Smaller font"), icon: "font-minus" },
+                { id: "font-plus", label: t("Larger font"), icon: "font-plus" },
+              ]}
+              onSelect={(id) => {
+                if (id === "wrap") updateViewOptions({ wrap: !viewOptions.wrap });
+                else if (id === "lines")
+                  updateViewOptions({ lineNumbers: !viewOptions.lineNumbers });
+                else if (id === "active")
+                  updateViewOptions({ activeLine: !viewOptions.activeLine });
+                else if (id === "space")
+                  updateViewOptions({ whitespace: !viewOptions.whitespace });
+                else if (id === "font-minus")
+                  updateViewOptions({
+                    fontSize: Math.max(9, viewOptions.fontSize - 1),
+                  });
+                else if (id === "font-plus")
+                  updateViewOptions({
+                    fontSize: Math.min(24, viewOptions.fontSize + 1),
+                  });
               }}
             />
-          </form>
-        )}
-        <span className="view-toggles">
-          <button
-            className={viewOptions.wrap ? "active" : ""}
-            title={t("Wrap long lines")}
-            onClick={() => updateViewOptions({ wrap: !viewOptions.wrap })}
-          >
-            {t("wrap")}
-          </button>
-          <button
-            className={viewOptions.lineNumbers ? "active" : ""}
-            title={t("Show line numbers")}
-            onClick={() =>
-              updateViewOptions({ lineNumbers: !viewOptions.lineNumbers })
-            }
-          >
-            #
-          </button>
-          <button
-            className={viewOptions.activeLine ? "active" : ""}
-            title={t("Highlight the current line")}
-            onClick={() =>
-              updateViewOptions({ activeLine: !viewOptions.activeLine })
-            }
-          >
-            {t("current")}
-          </button>
-          <button
-            className={viewOptions.whitespace ? "active" : ""}
-            title={t("Show whitespace")}
-            onClick={() =>
-              updateViewOptions({ whitespace: !viewOptions.whitespace })
-            }
-          >
-            ¶
-          </button>
-          <button
-            title={t("Decrease font size")}
-            onClick={() =>
-              updateViewOptions({
-                fontSize: Math.max(9, viewOptions.fontSize - 1),
-              })
-            }
-          >
-            A−
-          </button>
-          <button
-            title={t("Increase font size")}
-            onClick={() =>
-              updateViewOptions({
-                fontSize: Math.min(28, viewOptions.fontSize + 1),
-              })
-            }
-          >
-            A+
-          </button>
-        </span>
-        <span className="active-side">
-          {t("active")}: {t(activeSide)}
-        </span>
-      </div>
+            <Menu
+              icon="diff"
+              className="icon-menu"
+              title={t("Compare options")}
+              width={260}
+              items={[
+                {
+                  id: "blanks",
+                  label: t("Ignore blank lines"),
+                  checked: ignoreBlank,
+                },
+                { id: "filters", label: t("Text filters…") },
+                "separator",
+                { id: "sync", label: t("Add sync point"), disabled: !pair },
+                {
+                  id: "clear-sync",
+                  label: t("Clear sync points"),
+                  disabled: syncPoints.length === 0,
+                },
+                { id: "patch", label: t("Unified patch"), disabled: !pair },
+                "separator",
+                { id: "prefs", label: t("Preferences…"), icon: "settings" },
+              ]}
+              onSelect={(id) => {
+                if (id === "blanks") applyIgnoreBlank(!ignoreBlank);
+                else if (id === "filters" || id === "prefs") setPrefsOpen(true);
+                else if (id === "sync") addSyncPoint();
+                else if (id === "clear-sync") clearSyncPoints();
+                else if (id === "patch") openPatch();
+              }}
+            />
+            <Menu
+              icon="more"
+              className="icon-menu"
+              title={t("More actions")}
+              width={240}
+              items={[
+                { id: "save", label: t("Save all"), icon: "save" },
+                "separator",
+                { id: "swap", label: t("Swap sides"), disabled: !pair },
+                { id: "push", label: t("Push →"), disabled: !pair },
+                { id: "pull", label: t("← Pull"), disabled: !pair },
+                "separator",
+                { id: "open", label: t("Open") },
+                { id: "path", label: t("Copy path") },
+                { id: "delete", label: t("Delete file"), danger: true },
+                "separator",
+                { id: "line", label: t("Go to line…"), icon: "hash" },
+                { id: "find", label: t("Find in current pane") },
+              ]}
+              onSelect={(id) => {
+                if (id === "save") void saveAll();
+                else if (id === "swap") void swapFiles();
+                else if (id === "push") void pushFile("left");
+                else if (id === "pull") void pushFile("right");
+                else if (id === "open") void openActiveFile(false);
+                else if (id === "path") void copyActivePath();
+                else if (id === "delete") void deleteActiveFile();
+                else if (id === "line") goToLine();
+                else if (id === "find") findInActive();
+              }}
+            />
+            {gotoValue !== null && (
+              <div className="goto-form">
+                <input
+                  autoFocus
+                  value={gotoValue}
+                  onChange={(event) => setGotoValue(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") jumpToLine();
+                    if (event.key === "Escape") setGotoValue(null);
+                  }}
+                  placeholder={t("Line number")}
+                />
+                <button onClick={jumpToLine}>{t("Go")}</button>
+              </div>
+            )}
+          </div>
+        </>
       )}
 
-      {(mode === "pair" || mode === "triple") && findOpen && (
-        <div className="find-bar">
-          <input
-            autoFocus
-            className="find-input"
-            placeholder={t("Find in every pane")}
-            value={findQuery}
-            onChange={(event) => setFindQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                if (event.shiftKey) findPrevious();
-                else findNext();
-              } else if (event.key === "Escape") {
-                closeFind();
-              }
-            }}
-          />
-          <label className="find-flag">
-            <input
-              type="checkbox"
-              checked={findCase}
-              onChange={(event) => setFindCase(event.target.checked)}
-            />
-            {t("case")}
-          </label>
-          <label className="find-flag">
-            <input
-              type="checkbox"
-              checked={findRegex}
-              onChange={(event) => setFindRegex(event.target.checked)}
-            />
-            {t("regex")}
-          </label>
-          <span className="find-count">
-            {findMatches.length > 0
-              ? `${findIndex + 1} / ${findMatches.length}`
-              : "0 / 0"}
-          </span>
-          <button
-            title={t("Previous match (Shift+F3)")}
-            disabled={findMatches.length === 0}
-            onClick={findPrevious}
-          >
-            {t("Prev")}
-          </button>
-          <button
-            title={t("Next match (F3)")}
-            disabled={findMatches.length === 0}
-            onClick={findNext}
-          >
-            {t("Next")}
-          </button>
-          <button onClick={closeFind}>{t("Close")}</button>
-        </div>
+      {mode !== "pair" && mode !== "triple" && (
+        <>
+          <header className="modebar">
+            {mode === "vc" ? (
+              <>
+                <span className="mode-label">
+                  <Icon name="branch" size={15} />
+                  {t("Version control")}
+                </span>
+                <button
+                  className="btn-primary"
+                  disabled={vcBusy}
+                  onClick={() => void openVc()}
+                >
+                  {vcBusy ? t("Loading…") : t("Open repository…")}
+                </button>
+                <IconButton
+                  icon="refresh"
+                  label={t("Refresh")}
+                  title={t("Refresh")}
+                  disabled={!vc || vcBusy}
+                  onClick={() => void refreshVc()}
+                />
+                <div className="modebar-spacer" />
+                {vc ? (
+                  <span className="root-chip" title={vc.root}>
+                    <Icon name="branch" size={14} />
+                    {`${vc.root.split(/[\\/]/).filter(Boolean).pop()}${
+                      vc.branch ? ` · ${vc.branch}` : ""
+                    } · ${vc.vcs}`}
+                  </span>
+                ) : (
+                  <span className="mode-empty">{t("no repository")}</span>
+                )}
+                <button
+                  className="text-button"
+                  onClick={() => void backToFiles()}
+                >
+                  {t("Files")}
+                </button>
+              </>
+            ) : mode === "folder" ? (
+              <>
+                <span className="mode-label">
+                  <Icon name="folder" size={15} />
+                  {t("Compare folders.")}
+                </span>
+                <button
+                  className="btn-primary"
+                  disabled={folderBusy}
+                  onClick={() => void openFolders(2)}
+                >
+                  {folderBusy ? t("Scanning…") : t("Choose folders…")}
+                </button>
+                <IconButton
+                  icon="refresh"
+                  label={t("Refresh")}
+                  title={t("Refresh")}
+                  disabled={!folder || folderBusy}
+                  onClick={() => void refreshFolders()}
+                />
+                <Popover
+                  icon="sliders"
+                  className="icon-menu"
+                  title={t("Folder options")}
+                  open={folderOptionsOpen}
+                  onOpenChange={setFolderOptionsOpen}
+                  width={320}
+                  panelClassName="options-popover"
+                >
+                  <div className="options-title">{t("Folder options")}</div>
+                  <label className="option-row">
+                    <input
+                      type="checkbox"
+                      checked={folderOptions.ignore_case}
+                      onChange={(event) =>
+                        updateFolderOptions({ ignore_case: event.target.checked })
+                      }
+                    />
+                    {t("Ignore file name case")}
+                  </label>
+                  <label className="option-row">
+                    <input
+                      type="checkbox"
+                      checked={folderOptions.ignore_symlinks}
+                      onChange={(event) =>
+                        updateFolderOptions({
+                          ignore_symlinks: event.target.checked,
+                        })
+                      }
+                    />
+                    {t("Ignore symbolic links")}
+                  </label>
+                  <label className="option-row">
+                    <input
+                      type="checkbox"
+                      checked={folderOptions.shallow}
+                      onChange={(event) =>
+                        updateFolderOptions({ shallow: event.target.checked })
+                      }
+                    />
+                    {t("Compare top-level entries only")}
+                  </label>
+                  <label className="option-field">
+                    <span>{t("Filters")}</span>
+                    <input
+                      className="folder-filter"
+                      placeholder={t("filters (*.log, *.tmp)")}
+                      value={filterText}
+                      onChange={(event) => setFilterText(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") applyFolderFilters();
+                      }}
+                      onBlur={applyFolderFilters}
+                    />
+                  </label>
+                  <button
+                    className="text-button"
+                    disabled={folderBusy}
+                    onClick={() => {
+                      setFolderOptionsOpen(false);
+                      void openFolders(3);
+                    }}
+                  >
+                    {t("Compare three folders")}
+                  </button>
+                </Popover>
+                <div className="modebar-spacer" />
+                {folder ? (
+                  <span className="root-chip" title={folder.roots.join("\n")}>
+                    <Icon name="folder" size={14} />
+                    {folder.roots
+                      .map((root) => root.split(/[\\/]/).pop())
+                      .join("  vs  ")}
+                  </span>
+                ) : (
+                  <span className="mode-empty">{t("no folders")}</span>
+                )}
+                <button
+                  className="text-button"
+                  onClick={() => void backToFiles()}
+                >
+                  {t("Files")}
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="mode-label">
+                  <Icon name="image" size={15} />
+                  {t("Compare images.")}
+                </span>
+                {sideChip("left", leftPath, "Open left…")}
+                {sideChip("right", rightPath, "Open right…")}
+                <button
+                  className="btn-primary"
+                  disabled={busy}
+                  onClick={() => void compare()}
+                >
+                  {busy ? t("Comparing…") : t("Compare")}
+                </button>
+                <div className="modebar-spacer" />
+                <button
+                  className="text-button"
+                  onClick={() => void backToFiles()}
+                >
+                  {t("Files")}
+                </button>
+              </>
+            )}
+          </header>
+        </>
       )}
 
       {notice && (
@@ -4318,11 +4363,7 @@ export default function App() {
       {mode === "image" ? (
         <main className="image-main">
           {images ? (
-            <ImagePairView
-              left={images.left}
-              right={images.right}
-              elapsedMs={images.elapsed_ms}
-            />
+            <ImagePairView left={images.left} right={images.right} />
           ) : (
             <div className="welcome">
               <h1>{t("Compare images.")}</h1>
@@ -4373,7 +4414,7 @@ export default function App() {
             !pair && !triple ? " empty" : ""
           }`}
         >
-          {mode === "triple" ? (
+          {mode === "triple" && triple ? (
             <>
               {renderPane(
                 "local",
@@ -4403,7 +4444,7 @@ export default function App() {
                   : [],
               )}
             </>
-          ) : (
+          ) : pair ? (
             <>
               {renderPane(
                 "left",
@@ -4424,15 +4465,50 @@ export default function App() {
                   : [],
               )}
             </>
-          )}
-          {!pair && !triple && !busy && (
-            <div className="welcome">
-              <h1>{t("Compare anything.")}</h1>
+          ) : (
+            <div className="welcome home">
+              <span className="welcome-mark">
+                <Icon name="diff" size={30} />
+              </span>
+              <h1>{busy ? t("Comparing…") : t("Compare anything.")}</h1>
               <p>
                 {t(
-                  "Pick a file on each side to start a live line-by-line comparison.",
+                  "Pick two files, folders or images, or merge three versions side by side.",
                 )}
               </p>
+              <div className="welcome-actions">
+                <button
+                  className="btn-primary"
+                  onClick={() => setNewOpen(true)}
+                >
+                  <Icon name="plus" size={15} />
+                  {t("New comparison…")}
+                </button>
+                <button
+                  className="text-button"
+                  onClick={() => void openFolders(2)}
+                >
+                  <Icon name="folder" size={15} />
+                  {t("Compare folders…")}
+                </button>
+                <button
+                  className="text-button"
+                  onClick={() => void openVc()}
+                >
+                  <Icon name="branch" size={15} />
+                  {t("Version control")}
+                </button>
+                <button
+                  className="text-button"
+                  onClick={() => {
+                    setMode("image");
+                    setImages(null);
+                  }}
+                >
+                  <Icon name="image" size={15} />
+                  {t("Compare images…")}
+                </button>
+              </div>
               <p className="hint">
                 {t("Rust diff engine · Tauri shell · CodeMirror 6 rendering")}
               </p>

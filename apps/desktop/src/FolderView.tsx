@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useI18n } from "./i18n";
+import { IconButton } from "./ui/IconButton";
+import { Menu } from "./ui/Menu";
 
 export type FileState =
   | "same"
@@ -435,29 +437,34 @@ export function FolderView({
   return (
     <div className="folder">
       <div className="folder-actions">
-        <button
-          type="button"
+        <IconButton
+          icon="arrow-left"
+          size="sm"
+          label={t("← Copy")}
+          title={t("← Copy")}
           disabled={!selectedNode || busy || sides !== 2 || !selectedNode.entries[1]}
           onClick={() => void copySelected(1, 0)}
-        >
-          {t("← Copy")}
-        </button>
-        <button
-          type="button"
+        />
+        <IconButton
+          icon="arrow-right"
+          size="sm"
+          label={t("Copy →")}
+          title={t("Copy →")}
           disabled={!selectedNode || busy || sides !== 2 || !selectedNode.entries[0]}
           onClick={() => void copySelected(0, 1)}
-        >
-          {t("Copy →")}
-        </button>
-        <button
-          type="button"
+        />
+        <IconButton
+          icon="trash"
+          size="sm"
+          label={t("Delete")}
+          title={t("Delete")}
           disabled={!selectedNode || busy}
           onClick={requestDelete}
-        >
-          {t("Delete")}
-        </button>
+        />
+        <span className="actionbar-sep" />
         <button
           type="button"
+          className="text-button"
           disabled={marked.size === 0 || busy}
           onClick={() => void compareMarked()}
         >
@@ -465,26 +472,36 @@ export function FolderView({
         </button>
         <button
           type="button"
+          className="btn-primary"
           disabled={busy || summary.counts.modified === 0}
           onClick={() => void compareAllDifferent()}
         >
           {t("Compare differing ({count})", { count: summary.counts.modified })}
         </button>
-        <button
-          type="button"
-          disabled={marked.size === 0}
-          onClick={() => setMarked(new Map())}
-        >
-          {t("Clear marks")}
-        </button>
-        <button
-          type="button"
-          disabled={flatLoading}
-          className={flat ? "state-toggle active" : "state-toggle"}
-          onClick={() => void toggleFlat()}
-        >
-          {flatLoading ? "…" : flat ? t("Tree") : t("Flatten")}
-        </button>
+        <Menu
+          icon="more"
+          className="icon-menu"
+          title={t("More actions")}
+          align="left"
+          width={200}
+          items={[
+            {
+              id: "clear",
+              label: t("Clear marks"),
+              disabled: marked.size === 0,
+            },
+            {
+              id: "flat",
+              label: flat ? t("Tree") : t("Flatten"),
+              disabled: flatLoading,
+            },
+          ]}
+          onSelect={(id) => {
+            if (id === "clear") setMarked(new Map());
+            if (id === "flat") void toggleFlat();
+          }}
+        />
+        <span className="actionbar-spacer" />
         <span className="folder-filter-label">{t("Show")}</span>
         {(["same", "modified", "new", "missing"] as RowState[]).map((state) => (
           <button
@@ -497,7 +514,9 @@ export function FolderView({
           </button>
         ))}
         {selectedNode && (
-          <span className="folder-selection">{selectedNode.path}</span>
+          <span className="folder-selection" title={selectedNode.path}>
+            {selectedNode.name}
+          </span>
         )}
       </div>
       <div className="folder-head">

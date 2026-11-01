@@ -14,7 +14,9 @@ built on a Rust engine with a Tauri 2 + React + CodeMirror 6 frontend.
 > drag-and-drop opening, `.meldcmp` comparison files (load and save),
 > single-instance window reuse, system/light/dark themes, help/about and a
 > bilingual (English / 简体中文) UI that follows the OS locale are implemented,
-> plus a headless CLI. Remaining parity gaps (first green run of the
+> plus a headless CLI. The desktop shell uses a compact, editor-style layout
+> (AppBar + tabs + session bar + action bar) described in [docs/ui.md](docs/ui.md).
+> Remaining parity gaps (first green run of the
 > three-OS bundle workflow) are tracked in
 > [docs/parity.md](docs/parity.md).
 

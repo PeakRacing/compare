@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useI18n } from "./i18n";
+import { Icon } from "./ui/Icon";
+import { IconButton } from "./ui/IconButton";
 
 type CommandResult = {
   success: boolean;
@@ -119,30 +121,24 @@ export function VcView({
   return (
     <div className="vc">
       <div className="vc-filters">
-        <label className="folder-option">
-          <input
-            type="checkbox"
-            checked={showModified}
-            onChange={(event) => setShowModified(event.target.checked)}
-          />
-          {t("modified")}
-        </label>
-        <label className="folder-option">
-          <input
-            type="checkbox"
-            checked={showNew}
-            onChange={(event) => setShowNew(event.target.checked)}
-          />
-          {t("new")}
-        </label>
-        <label className="folder-option">
-          <input
-            type="checkbox"
-            checked={showConflicts}
-            onChange={(event) => setShowConflicts(event.target.checked)}
-          />
-          {t("conflicts")}
-        </label>
+        <span className="folder-filter-label">{t("Show")}</span>
+        {(
+          [
+            ["modified", showModified, setShowModified],
+            ["new", showNew, setShowNew],
+            ["conflicts", showConflicts, setShowConflicts],
+          ] as const
+        ).map(([label, value, setter]) => (
+          <button
+            key={label}
+            type="button"
+            className={`state-toggle${value ? " active" : ""}`}
+            onClick={() => setter(!value)}
+          >
+            {t(label)}
+          </button>
+        ))}
+        <span className="actionbar-spacer" />
         <span className="vc-count">
           {status.vcs} ·{" "}
           {t("{shown} of {total} entries", {
@@ -169,52 +165,62 @@ export function VcView({
               {entry.old_path ? ` ← ${entry.old_path}` : ""}
             </span>
             <span className="vc-actions">
-              <button disabled={busy} onClick={() => onCompare(entry)}>
-                {t("Compare")}
-              </button>
+              <IconButton
+                icon="diff"
+                label={t("Compare")}
+                title={t("Compare")}
+                disabled={busy}
+                onClick={() => onCompare(entry)}
+              />
               {entry.state === "conflict" ? (
-                <button
+                <IconButton
+                  icon="check"
+                  label={t("Resolve")}
+                  title={t("Resolve")}
                   disabled={busy || !status.capabilities.add}
                   onClick={() => onAction("add", entry)}
-                >
-                  {t("Resolve")}
-                </button>
+                />
               ) : entry.state === "new" || entry.state === "unversioned" ? (
-                <button
+                <IconButton
+                  icon="plus"
+                  label={t("Add")}
+                  title={t("Add")}
                   disabled={busy || !status.capabilities.add}
                   onClick={() => onAction("add", entry)}
-                >
-                  {t("Add")}
-                </button>
+                />
               ) : entry.state === "missing" ? (
-                <button
+                <IconButton
+                  icon="trash"
+                  label={t("Remove")}
+                  title={t("Remove")}
                   disabled={busy || !status.capabilities.remove}
                   onClick={() => onAction("remove", entry)}
-                >
-                  {t("Remove")}
-                </button>
+                />
               ) : (
                 <>
                   {status.capabilities.unstage && entry.staged && (
-                    <button
+                    <IconButton
+                      icon="arrow-left"
+                      label={t("Unstage")}
+                      title={t("Unstage")}
                       disabled={busy}
                       onClick={() => onAction("unstage", entry)}
-                    >
-                      {t("Unstage")}
-                    </button>
+                    />
                   )}
-                  <button
+                  <IconButton
+                    icon="refresh"
+                    label={t("Discard")}
+                    title={t("Discard")}
                     disabled={busy || !status.capabilities.discard}
                     onClick={() => onAction("discard", entry)}
-                  >
-                    {t("Discard")}
-                  </button>
-                  <button
+                  />
+                  <IconButton
+                    icon="trash"
+                    label={t("Remove")}
+                    title={t("Remove")}
                     disabled={busy || !status.capabilities.remove}
                     onClick={() => onAction("remove", entry)}
-                  >
-                    {t("Remove")}
-                  </button>
+                  />
                 </>
               )}
             </span>
@@ -229,31 +235,32 @@ export function VcView({
         <textarea
           value={message}
           placeholder={t("Commit message")}
+          rows={2}
           onChange={(event) => onMessage(event.target.value)}
         />
         <div className="vc-commit-actions">
           <span className="vc-selected">
+            <Icon name={selectedEntry ? "file" : "file"} size={14} />
             {selectedEntry?.path ?? t("no file selected")}
           </span>
-          <button disabled={busy || running} onClick={onRefresh}>
-            {t("Refresh")}
-          </button>
-          <button
+          <IconButton
+            icon="refresh"
+            label={t("Update…")}
+            title={t("Update…")}
             disabled={busy || running || !status.capabilities.update}
             onClick={() => void runCommand("update")}
-          >
-            {t("Update…")}
-          </button>
+          />
           {status.capabilities.push && (
-            <button
+            <IconButton
+              icon="arrow-right"
+              label={t("Push…")}
+              title={t("Push…")}
               disabled={busy || running}
               onClick={() => void runCommand("push")}
-            >
-              {t("Push…")}
-            </button>
+            />
           )}
           <button
-            className="primary"
+            className="btn-primary"
             disabled={
               busy || !status.capabilities.commit || message.trim().length === 0
             }

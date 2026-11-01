@@ -25,7 +25,6 @@ export type ImageDiff = {
 type Props = {
   left: ImageInfo;
   right: ImageInfo;
-  elapsedMs: number;
 };
 
 function formatBytes(bytes: number): string {
@@ -120,7 +119,7 @@ function ImagePane({
   );
 }
 
-export function ImagePairView({ left, right, elapsedMs }: Props) {
+export function ImagePairView({ left, right }: Props) {
   const { t } = useI18n();
   const [fit, setFit] = useState(true);
   const [zoom, setZoom] = useState(100);
@@ -166,17 +165,16 @@ export function ImagePairView({ left, right, elapsedMs }: Props) {
         <button onClick={() => setBoth(Math.max(10, zoom / 1.25))}>−</button>
         <span className="image-zoom">{fit ? t("fit") : `${Math.round(zoom)}%`}</span>
         <button onClick={() => setBoth(Math.min(800, zoom * 1.25))}>+</button>
-        <label className="folder-option" title={t("Apply zoom to both panes")}>
-          <input
-            type="checkbox"
-            checked={synced}
-            onChange={(event) => setSynced(event.target.checked)}
-          />
-          {t("sync")}
-        </label>
         <button
+          className={`text-button${synced ? " active" : ""}`}
+          title={t("Apply zoom to both panes")}
+          onClick={() => setSynced(!synced)}
+        >
+          {t("sync")}
+        </button>
+        <button
+          className={`text-button${showDiff ? " active" : ""}`}
           disabled={diffBusy || !diff?.data_url}
-          className={showDiff ? "active" : ""}
           title={t("Show pixels that differ")}
           onClick={() => setShowDiff((value) => !value)}
         >
@@ -194,7 +192,6 @@ export function ImagePairView({ left, right, elapsedMs }: Props) {
                   })
               : t("difference unavailable")}
         </span>
-        <span className="image-timing">{elapsedMs} ms</span>
       </div>
       {showDiff && diff?.data_url ? (
         <div className="image-diff-pane">
