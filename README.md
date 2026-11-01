@@ -58,7 +58,7 @@ npm run tauri dev
 
 Production build: `cd apps/desktop && npm run tauri build`. On Windows this
 writes a portable executable to `target/release/codecomparison.exe` and an
-NSIS installer to `target/release/bundle/nsis/` (4.21 MiB). On Linux and macOS
+NSIS installer to `target/release/bundle/nsis/` (4.22 MiB). On Linux and macOS
 the platform config in `apps/desktop/src-tauri/tauri.linux.conf.json` /
 `tauri.macos.conf.json` selects AppImage + deb and dmg + app bundles.
 `.github/workflows/bundle.yml` builds those bundles on all three operating
