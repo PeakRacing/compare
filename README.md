@@ -5,16 +5,16 @@ clean-room reimplementation of [Meld](https://meldmerge.org/)'s feature set,
 built on a Rust engine with a Tauri 2 + React + CodeMirror 6 frontend.
 
 > Status: **v0.1 preview**. Two- and three-pane file comparison, recursive
-> folder comparison, Git/Mercurial/Subversion status and diff, image and
-> archive comparison (including 7-Zip helper formats), multi-tab navigation,
-> preferences, syntax and intra-line highlighting, sync points, patch export,
-> recent comparisons, all-pane find, folder columns, per-pane overview maps,
+> folder comparison (with ISO date and permission columns), Git/Mercurial/
+> Subversion/Bazaar/Darcs/CVS status and diff, image and archive comparison
+> (including 7-Zip helper formats), a three-way merge console, multi-tab
+> navigation, preferences, syntax and intra-line highlighting, sync points,
+> patch export, recent comparisons, all-pane find, per-pane overview maps,
 > drag-and-drop opening, `.meldcmp` comparison files (load and save),
-> single-instance window reuse, system/light/dark themes and a bilingual
-> (English / 简体中文) UI that follows the OS locale are implemented, plus a
-> headless CLI. Remaining
-> parity gaps (Bzr/Darcs/CVS adapters, merge-output console, folder
-> ISO/permission columns) are tracked in [docs/parity.md](docs/parity.md).
+> single-instance window reuse, system/light/dark themes, help/about and a
+> bilingual (English / 简体中文) UI that follows the OS locale are implemented,
+> plus a headless CLI. Remaining parity gaps (VC unstage UI, packaged
+> macOS/Linux CI artifacts) are tracked in [docs/parity.md](docs/parity.md).
 
 ## Why
 
@@ -64,7 +64,7 @@ NSIS installer to `target/release/bundle/nsis/` (4.21 MiB).
 crates/ccmp-core      diff chunks, three-way combine/auto-merge, base merge, inline highlighting
 crates/ccmp-io        decoding, BOM/EOL detection, line index, atomic save
 crates/ccmp-fs        directory scanning, folder comparison, filters, copy/trash
-crates/ccmp-vc        Git adapter (other VCS planned)
+crates/ccmp-vc        Git, Mercurial, Subversion, Bazaar, Darcs and CVS adapters
 crates/ccmp-archive   read-only zip/tar(+gz/bz2/xz/zst) extraction
 crates/ccmp-config    settings, recent comparisons, comparison files
 crates/ccmp-headless  `ccmp` CLI

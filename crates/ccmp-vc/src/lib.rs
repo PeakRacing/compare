@@ -86,6 +86,95 @@ pub struct VcEntry {
     pub state: EntryState,
 }
 
+/// Operations an adapter supports.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct VcCapabilities {
+    /// Stage or add paths.
+    pub add: bool,
+    /// Unstage paths.
+    pub unstage: bool,
+    /// Discard working-tree changes.
+    pub discard: bool,
+    /// Remove paths.
+    pub remove: bool,
+    /// Create a commit.
+    pub commit: bool,
+    /// Report merge conflicts.
+    pub conflict: bool,
+    /// Update from the remote.
+    pub update: bool,
+    /// Push to the remote.
+    pub push: bool,
+}
+
+impl VcKind {
+    /// Operations supported by this adapter.
+    pub fn capabilities(self) -> VcCapabilities {
+        match self {
+            Self::Git => VcCapabilities {
+                add: true,
+                unstage: true,
+                discard: true,
+                remove: true,
+                commit: true,
+                conflict: true,
+                update: true,
+                push: true,
+            },
+            Self::Mercurial => VcCapabilities {
+                add: true,
+                unstage: false,
+                discard: true,
+                remove: true,
+                commit: true,
+                conflict: false,
+                update: true,
+                push: true,
+            },
+            Self::Subversion => VcCapabilities {
+                add: true,
+                unstage: false,
+                discard: true,
+                remove: true,
+                commit: true,
+                conflict: false,
+                update: true,
+                push: false,
+            },
+            Self::Bazaar => VcCapabilities {
+                add: true,
+                unstage: false,
+                discard: true,
+                remove: true,
+                commit: true,
+                conflict: false,
+                update: true,
+                push: true,
+            },
+            Self::Darcs => VcCapabilities {
+                add: true,
+                unstage: false,
+                discard: true,
+                remove: true,
+                commit: true,
+                conflict: false,
+                update: true,
+                push: true,
+            },
+            Self::Cvs => VcCapabilities {
+                add: true,
+                unstage: false,
+                discard: true,
+                remove: true,
+                commit: true,
+                conflict: false,
+                update: true,
+                push: false,
+            },
+        }
+    }
+}
+
 /// Repository status snapshot.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VcStatus {
@@ -99,6 +188,8 @@ pub struct VcStatus {
     pub entries: Vec<VcEntry>,
     /// Milliseconds spent reading status.
     pub elapsed_ms: u64,
+    /// Operations this adapter supports.
+    pub capabilities: VcCapabilities,
 }
 
 /// Action requested by the UI.
@@ -174,10 +265,9 @@ pub fn status(path: &Path) -> Result<VcStatus, VcError> {
         VcKind::Git => git_status(&root),
         VcKind::Mercurial => hg_status(&root),
         VcKind::Subversion => svn_status(&root),
-        other => Err(VcError::Unsupported(format!(
-            "{} support is not implemented yet",
-            other.as_str()
-        ))),
+        VcKind::Bazaar => bzr_status(&root),
+        VcKind::Darcs => darcs_status(&root),
+        VcKind::Cvs => cvs_status(&root),
     }
 }
 
@@ -259,6 +349,7 @@ fn git_status(root: &Path) -> Result<VcStatus, VcError> {
         branch,
         entries,
         elapsed_ms: started.elapsed().as_millis() as u64,
+        capabilities: VcKind::Git.capabilities(),
     })
 }
 
@@ -372,10 +463,15 @@ pub fn command(root: &Path, command: VcCommand) -> Result<VcCommandResult, VcErr
                 message: "Subversion has no push operation".to_owned(),
             });
         }
-        _ => {
+        (VcKind::Bazaar, VcCommand::Update) => ("bzr", &["pull"]),
+        (VcKind::Bazaar, VcCommand::Push) => ("bzr", &["push"]),
+        (VcKind::Darcs, VcCommand::Update) => ("darcs", &["pull", "-a"]),
+        (VcKind::Darcs, VcCommand::Push) => ("darcs", &["push", "-a"]),
+        (VcKind::Cvs, VcCommand::Update) => ("cvs", &["update", "-d", "-P"]),
+        (VcKind::Cvs, VcCommand::Push) => {
             return Err(VcError::Command {
-                command: format!("{kind:?} {:?}", command),
-                message: "update/push is not implemented for this repository type".to_owned(),
+                command: "cvs push".to_owned(),
+                message: "CVS has no push operation; use update/commit".to_owned(),
             });
         }
     };
@@ -410,6 +506,7 @@ fn hg_status(root: &Path) -> Result<VcStatus, VcError> {
         branch,
         entries: parse_hg_status(&raw),
         elapsed_ms: started.elapsed().as_millis() as u64,
+        capabilities: VcKind::Mercurial.capabilities(),
     })
 }
 
@@ -464,6 +561,7 @@ fn svn_status(root: &Path) -> Result<VcStatus, VcError> {
         branch,
         entries: parse_svn_status(&raw),
         elapsed_ms: started.elapsed().as_millis() as u64,
+        capabilities: VcKind::Subversion.capabilities(),
     })
 }
 
@@ -486,6 +584,160 @@ pub(crate) fn parse_svn_status(raw: &str) -> Vec<VcEntry> {
             '!' => EntryState::Missing,
             '?' => EntryState::Unversioned,
             'I' => EntryState::Ignored,
+            'C' => EntryState::Conflict,
+            _ => continue,
+        };
+        entries.push(VcEntry {
+            path: path.replace('\\', "/"),
+            old_path: None,
+            state,
+        });
+    }
+    entries.sort_by(|left, right| left.path.cmp(&right.path));
+    entries
+}
+
+fn bzr_status(root: &Path) -> Result<VcStatus, VcError> {
+    let started = Instant::now();
+    let raw = String::from_utf8_lossy(&run("bzr", root, &["status", "--short"])?).into_owned();
+    let branch = run("bzr", root, &["nick"])
+        .ok()
+        .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned())
+        .filter(|branch| !branch.is_empty());
+    Ok(VcStatus {
+        vcs: "bzr".to_owned(),
+        root: root.to_string_lossy().into_owned(),
+        branch,
+        entries: parse_bzr_status(&raw),
+        elapsed_ms: started.elapsed().as_millis() as u64,
+        capabilities: VcKind::Bazaar.capabilities(),
+    })
+}
+
+pub(crate) fn parse_bzr_status(raw: &str) -> Vec<VcEntry> {
+    let mut entries = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.trim_start();
+        let Some(code) = trimmed.chars().next() else {
+            continue;
+        };
+        if code == '?' {
+            let path = trimmed[1..].trim();
+            if !path.is_empty() {
+                entries.push(VcEntry {
+                    path: path.replace('\\', "/"),
+                    old_path: None,
+                    state: EntryState::Unversioned,
+                });
+            }
+            continue;
+        }
+        let state = match code {
+            'M' => EntryState::Modified,
+            'A' => EntryState::New,
+            'R' | 'D' => EntryState::Missing,
+            'C' => EntryState::Conflict,
+            _ => continue,
+        };
+        let path = trimmed[1..].trim();
+        if path.is_empty() {
+            continue;
+        }
+        entries.push(VcEntry {
+            path: path.replace('\\', "/"),
+            old_path: None,
+            state,
+        });
+    }
+    entries.sort_by(|left, right| left.path.cmp(&right.path));
+    entries
+}
+
+fn darcs_status(root: &Path) -> Result<VcStatus, VcError> {
+    let started = Instant::now();
+    let raw = String::from_utf8_lossy(&run(
+        "darcs",
+        root,
+        &["whatsnew", "--summary", "--look-for-adds"],
+    )?)
+    .into_owned();
+    Ok(VcStatus {
+        vcs: "darcs".to_owned(),
+        root: root.to_string_lossy().into_owned(),
+        branch: None,
+        entries: parse_darcs_status(&raw),
+        elapsed_ms: started.elapsed().as_millis() as u64,
+        capabilities: VcKind::Darcs.capabilities(),
+    })
+}
+
+pub(crate) fn parse_darcs_status(raw: &str) -> Vec<VcEntry> {
+    let mut entries = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        let mut chars = trimmed.chars();
+        let Some(code) = chars.next() else { continue };
+        let path = chars.as_str().trim().trim_start_matches("./");
+        if path.is_empty() {
+            continue;
+        }
+        let state = match code {
+            'M' => EntryState::Modified,
+            'A' => EntryState::New,
+            'R' | 'D' => EntryState::Missing,
+            _ => continue,
+        };
+        entries.push(VcEntry {
+            path: path.replace('\\', "/"),
+            old_path: None,
+            state,
+        });
+    }
+    entries.sort_by(|left, right| left.path.cmp(&right.path));
+    entries
+}
+
+fn cvs_branch(root: &Path) -> Option<String> {
+    let tag = std::fs::read_to_string(root.join("CVS").join("Tag")).ok()?;
+    let tag = tag.trim();
+    let label = tag.trim_start_matches(['T', 'N']).trim();
+    if label.is_empty() || label == "HEAD" {
+        None
+    } else {
+        Some(label.to_owned())
+    }
+}
+
+fn cvs_status(root: &Path) -> Result<VcStatus, VcError> {
+    let started = Instant::now();
+    let raw = String::from_utf8_lossy(&run("cvs", root, &["-q", "-n", "update"])?).into_owned();
+    Ok(VcStatus {
+        vcs: "cvs".to_owned(),
+        root: root.to_string_lossy().into_owned(),
+        branch: cvs_branch(root),
+        entries: parse_cvs_status(&raw),
+        elapsed_ms: started.elapsed().as_millis() as u64,
+        capabilities: VcKind::Cvs.capabilities(),
+    })
+}
+
+pub(crate) fn parse_cvs_status(raw: &str) -> Vec<VcEntry> {
+    let mut entries = Vec::new();
+    for line in raw.lines() {
+        if line.starts_with("cvs ") {
+            continue;
+        }
+        let mut chars = line.chars();
+        let Some(code) = chars.next() else { continue };
+        let path = chars.as_str().trim();
+        if path.is_empty() {
+            continue;
+        }
+        let state = match code {
+            'M' => EntryState::Modified,
+            'A' => EntryState::New,
+            'R' => EntryState::Removed,
+            '?' => EntryState::Unversioned,
             'C' => EntryState::Conflict,
             _ => continue,
         };
@@ -537,10 +789,53 @@ pub fn action(root: &Path, action: VcAction, paths: &[String]) -> Result<(), VcE
             run("svn", root, &args)?;
             Ok(())
         }
-        Some(other) => Err(VcError::Unsupported(format!(
-            "{} support is not implemented yet",
-            other.as_str()
-        ))),
+        Some(VcKind::Bazaar) => {
+            let (verb, extra): (&str, &[&str]) = match action {
+                VcAction::Add => ("add", &[]),
+                VcAction::Discard => ("revert", &[]),
+                VcAction::Remove => ("rm", &[]),
+                VcAction::Unstage => {
+                    return Err(VcError::Unsupported(
+                        "Bazaar has no staging area".to_owned(),
+                    ));
+                }
+            };
+            let mut args: Vec<&str> = vec![verb];
+            args.extend_from_slice(extra);
+            args.extend(paths.iter().map(String::as_str));
+            run("bzr", root, &args)?;
+            Ok(())
+        }
+        Some(VcKind::Darcs) => {
+            let (verb, extra): (&str, &[&str]) = match action {
+                VcAction::Add => ("add", &[]),
+                VcAction::Discard => ("revert", &["-a"]),
+                VcAction::Remove => ("remove", &[]),
+                VcAction::Unstage => {
+                    return Err(VcError::Unsupported("Darcs has no staging area".to_owned()));
+                }
+            };
+            let mut args: Vec<&str> = vec![verb];
+            args.extend_from_slice(extra);
+            args.extend(paths.iter().map(String::as_str));
+            run("darcs", root, &args)?;
+            Ok(())
+        }
+        Some(VcKind::Cvs) => {
+            let (verb, extra): (&str, &[&str]) = match action {
+                VcAction::Add => ("add", &[]),
+                VcAction::Discard => ("update", &["-C"]),
+                VcAction::Remove => ("remove", &["-f"]),
+                VcAction::Unstage => {
+                    return Err(VcError::Unsupported("CVS has no staging area".to_owned()));
+                }
+            };
+            let mut args: Vec<&str> = vec![verb];
+            args.extend_from_slice(extra);
+            args.extend(paths.iter().map(String::as_str));
+            run("cvs", root, &args)?;
+            Ok(())
+        }
         None => Err(VcError::NotARepository(root.to_path_buf())),
     }
 }
@@ -557,10 +852,18 @@ pub fn commit(root: &Path, message: &str) -> Result<(), VcError> {
             run("svn", root, &["commit", "-m", message, "--non-interactive"])?;
             Ok(())
         }
-        Some(other) => Err(VcError::Unsupported(format!(
-            "{} commit is not implemented",
-            other.as_str()
-        ))),
+        Some(VcKind::Bazaar) => {
+            run("bzr", root, &["commit", "-m", message])?;
+            Ok(())
+        }
+        Some(VcKind::Darcs) => {
+            run("darcs", root, &["record", "-a", "-m", message])?;
+            Ok(())
+        }
+        Some(VcKind::Cvs) => {
+            run("cvs", root, &["commit", "-m", message])?;
+            Ok(())
+        }
         None => Err(VcError::NotARepository(root.to_path_buf())),
     }
 }
@@ -581,10 +884,18 @@ pub fn show_head(root: &Path, path: &str) -> Result<(Vec<u8>, String), VcError> 
             )?;
             Ok((bytes, file_name(path)))
         }
-        Some(other) => Err(VcError::Unsupported(format!(
-            "{} comparison is not implemented",
-            other.as_str()
-        ))),
+        Some(VcKind::Bazaar) => {
+            let bytes = run("bzr", root, &["cat", "-r", "last:1", path])?;
+            Ok((bytes, file_name(path)))
+        }
+        Some(VcKind::Darcs) => {
+            let bytes = run("darcs", root, &["show", "contents", path])?;
+            Ok((bytes, file_name(path)))
+        }
+        Some(VcKind::Cvs) => {
+            let bytes = run("cvs", root, &["-q", "update", "-p", "--", path])?;
+            Ok((bytes, file_name(path)))
+        }
         None => Err(VcError::NotARepository(root.to_path_buf())),
     }
 }
@@ -634,6 +945,64 @@ mod tests {
             .args(["config", "user.name", "Test"])
             .output();
         dir
+    }
+
+    #[test]
+    fn parses_bzr_darcs_and_cvs_status() {
+        let bzr = parse_bzr_status(" M a.txt\nA  b.txt\nR  c.txt\n?   d.txt\n");
+        let mut bzr_states: Vec<_> = bzr.iter().map(|e| (&e.path[..], e.state)).collect();
+        bzr_states.sort_by(|a, b| a.0.cmp(b.0));
+        assert_eq!(
+            bzr_states,
+            vec![
+                ("a.txt", EntryState::Modified),
+                ("b.txt", EntryState::New),
+                ("c.txt", EntryState::Missing),
+                ("d.txt", EntryState::Unversioned),
+            ]
+        );
+
+        let darcs = parse_darcs_status("M ./a.txt\nA ./b.txt\nR ./c.txt\n");
+        let mut darcs_states: Vec<_> = darcs.iter().map(|e| (&e.path[..], e.state)).collect();
+        darcs_states.sort_by(|a, b| a.0.cmp(b.0));
+        assert_eq!(
+            darcs_states,
+            vec![
+                ("a.txt", EntryState::Modified),
+                ("b.txt", EntryState::New),
+                ("c.txt", EntryState::Missing),
+            ]
+        );
+
+        let cvs = parse_cvs_status("M a.txt\n? b.txt\nA c.txt\nR d.txt\nC e.txt\ncvs update: x\n");
+        let mut cvs_states: Vec<_> = cvs.iter().map(|e| (&e.path[..], e.state)).collect();
+        cvs_states.sort_by(|a, b| a.0.cmp(b.0));
+        assert_eq!(
+            cvs_states,
+            vec![
+                ("a.txt", EntryState::Modified),
+                ("b.txt", EntryState::Unversioned),
+                ("c.txt", EntryState::New),
+                ("d.txt", EntryState::Removed),
+                ("e.txt", EntryState::Conflict),
+            ]
+        );
+    }
+
+    #[test]
+    fn capability_tables_match_adapters() {
+        let git = VcKind::Git.capabilities();
+        assert!(git.unstage && git.conflict && git.push && git.update);
+        let hg = VcKind::Mercurial.capabilities();
+        assert!(!hg.unstage && !hg.conflict && hg.push);
+        let svn = VcKind::Subversion.capabilities();
+        assert!(!svn.unstage && !svn.push && svn.update);
+        let bzr = VcKind::Bazaar.capabilities();
+        assert!(!bzr.unstage && bzr.push);
+        let darcs = VcKind::Darcs.capabilities();
+        assert!(!darcs.unstage && darcs.push);
+        let cvs = VcKind::Cvs.capabilities();
+        assert!(!cvs.unstage && !cvs.push && cvs.commit);
     }
 
     #[test]

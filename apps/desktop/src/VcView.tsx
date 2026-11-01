@@ -13,12 +13,24 @@ export type VcEntry = {
   state: string;
 };
 
+export type VcCapabilities = {
+  add: boolean;
+  unstage: boolean;
+  discard: boolean;
+  remove: boolean;
+  commit: boolean;
+  conflict: boolean;
+  update: boolean;
+  push: boolean;
+};
+
 export type VcStatus = {
   vcs: string;
   root: string;
   branch: string | null;
   entries: VcEntry[];
   elapsed_ms: number;
+  capabilities: VcCapabilities;
 };
 
 type Props = {
@@ -131,6 +143,7 @@ export function VcView({
           {t("conflicts")}
         </label>
         <span className="vc-count">
+          {status.vcs} ·{" "}
           {t("{shown} of {total} entries", {
             shown: entries.length,
             total: status.entries.length,
@@ -159,23 +172,38 @@ export function VcView({
                 {t("Compare")}
               </button>
               {entry.state === "conflict" ? (
-                <button disabled={busy} onClick={() => onAction("add", entry)}>
+                <button
+                  disabled={busy || !status.capabilities.add}
+                  onClick={() => onAction("add", entry)}
+                >
                   {t("Resolve")}
                 </button>
               ) : entry.state === "new" || entry.state === "unversioned" ? (
-                <button disabled={busy} onClick={() => onAction("add", entry)}>
+                <button
+                  disabled={busy || !status.capabilities.add}
+                  onClick={() => onAction("add", entry)}
+                >
                   {t("Add")}
                 </button>
               ) : entry.state === "missing" ? (
-                <button disabled={busy} onClick={() => onAction("remove", entry)}>
+                <button
+                  disabled={busy || !status.capabilities.remove}
+                  onClick={() => onAction("remove", entry)}
+                >
                   {t("Remove")}
                 </button>
               ) : (
                 <>
-                  <button disabled={busy} onClick={() => onAction("discard", entry)}>
+                  <button
+                    disabled={busy || !status.capabilities.discard}
+                    onClick={() => onAction("discard", entry)}
+                  >
                     {t("Discard")}
                   </button>
-                  <button disabled={busy} onClick={() => onAction("remove", entry)}>
+                  <button
+                    disabled={busy || !status.capabilities.remove}
+                    onClick={() => onAction("remove", entry)}
+                  >
                     {t("Remove")}
                   </button>
                 </>
@@ -201,15 +229,25 @@ export function VcView({
           <button disabled={busy || running} onClick={onRefresh}>
             {t("Refresh")}
           </button>
-          <button disabled={busy || running} onClick={() => void runCommand("update")}>
+          <button
+            disabled={busy || running || !status.capabilities.update}
+            onClick={() => void runCommand("update")}
+          >
             {t("Update…")}
           </button>
-          <button disabled={busy || running} onClick={() => void runCommand("push")}>
-            {t("Push…")}
-          </button>
+          {status.capabilities.push && (
+            <button
+              disabled={busy || running}
+              onClick={() => void runCommand("push")}
+            >
+              {t("Push…")}
+            </button>
+          )}
           <button
             className="primary"
-            disabled={busy || message.trim().length === 0}
+            disabled={
+              busy || !status.capabilities.commit || message.trim().length === 0
+            }
             onClick={onCommit}
           >
             {t("Commit")}

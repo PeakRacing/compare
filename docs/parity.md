@@ -40,8 +40,8 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | Folder | Copy left/right, delete, mark + compare-marked | done (copy both directions, trash delete with in-app confirmation, per-file marks and Compare marked opens one tab per pair) |
 | Folder | Flatten folders, auto-compare, summary bars | partial (tree/flatten toggle, footer summary and Compare differing opens one tab per modified pair, up to 40 at once) |
 | Folder | Archives (zip/tar built-in; 7z/rar/... helpers) | done (zip + tar/gz/bz2/xz/zst built-in; 7z/rar/cab/iso/deb/rpm/cpio/lha/xar/ar/z/lzma via a detected 7-Zip helper, read-only) |
-| VC | Git/Hg/SVN/Bzr/Darcs/CVS states + filters | partial (git, Mercurial and Subversion status/states with filters; Bzr/Darcs/CVS pending) |
-| VC | Compare, add/unstage/remove/revert/resolve/delete-locally | partial (git, hg and svn compare/add/remove/discard and git resolve; unstage pending) |
+| VC | Git/Hg/SVN/Bzr/Darcs/CVS states + filters | done (all six adapters report status with filters; bzr/darcs/cvs parsing is unit-tested, live runs require the tools) |
+| VC | Compare, add/unstage/remove/revert/resolve/delete-locally | partial (compare/add/remove/discard for all six adapters with capability-gated buttons, git conflict resolve; unstage UI pending) |
 | VC | Commit/update/push dialogs, console output | done (commit panel plus Update/Push with captured console output; Subversion reports that it has no push) |
 | VC | Conflict 3-pane merge with merge output | done (ours/merged/theirs, editable merged) |
 | VC | Left-is-local and merge-file-order preferences | planned |
