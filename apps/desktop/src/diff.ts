@@ -12,6 +12,7 @@ import {
   highlightActiveLine,
   highlightWhitespace,
   lineNumbers,
+  WidgetType,
   type DecorationSet,
 } from "@codemirror/view";
 import {
@@ -464,6 +465,92 @@ function makeCharField(): StateField<DecorationSet> {
   });
 }
 
+/** A vertical gap inserted so both panes line up chunk for chunk. */
+export interface AlignSpacer {
+  /** 0-based line the spacer sits above; equal to the document line count means "at the end". */
+  line: number;
+  /** Gap height in CSS pixels. */
+  height: number;
+  /** Change kind used for the filler tint. */
+  kind: ChangeKind;
+}
+
+export const setAlignSpacers = StateEffect.define<AlignSpacer[]>();
+
+class SpacerWidget extends WidgetType {
+  constructor(
+    readonly height: number,
+    readonly kind: ChangeKind,
+  ) {
+    super();
+  }
+
+  eq(other: SpacerWidget): boolean {
+    return other.height === this.height && other.kind === this.kind;
+  }
+
+  get estimatedHeight(): number {
+    return this.height;
+  }
+
+  toDOM(): HTMLElement {
+    const element = document.createElement("div");
+    element.className = `ccmp-align-spacer ccmp-align-${this.kind}`;
+    element.style.height = `${this.height}px`;
+    element.setAttribute("aria-hidden", "true");
+    return element;
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+function buildAlignDecorations(spacers: AlignSpacer[], doc: EditorState["doc"]): DecorationSet {
+  const builder = new RangeSetBuilder<Decoration>();
+  const heights = new Map<number, { height: number; kind: ChangeKind }>();
+  for (const spacer of spacers) {
+    if (spacer.height <= 0) continue;
+    const line = Math.max(0, Math.min(spacer.line, doc.lines));
+    const position = line >= doc.lines ? doc.length : doc.line(line + 1).from;
+    const existing = heights.get(position);
+    if (existing) {
+      existing.height += spacer.height;
+    } else {
+      heights.set(position, { height: spacer.height, kind: spacer.kind });
+    }
+  }
+  const ordered = [...heights.entries()].sort((left, right) => left[0] - right[0]);
+  for (const [position, { height, kind }] of ordered) {
+    builder.add(
+      position,
+      position,
+      Decoration.widget({
+        widget: new SpacerWidget(height, kind),
+        block: true,
+        side: -1,
+      }),
+    );
+  }
+  return builder.finish();
+}
+
+function makeAlignField(): StateField<DecorationSet> {
+  return StateField.define<DecorationSet>({
+    create: () => Decoration.none,
+    update(value, tr) {
+      let next = value.map(tr.changes);
+      for (const effect of tr.effects) {
+        if (effect.is(setAlignSpacers)) {
+          next = buildAlignDecorations(effect.value, tr.state.doc);
+        }
+      }
+      return next;
+    },
+    provide: (field) => EditorView.decorations.from(field),
+  });
+}
+
 function buildFindDecorations(marks: FindMark[], doc: EditorState["doc"]): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   const sorted = marks
@@ -571,7 +658,7 @@ function editorTheme(dark: boolean): Extension {
         boxShadow: "inset 2px 0 0 #f85149",
       },
       ".ccmp-line-mod": {
-        backgroundColor: "rgba(210, 153, 34, 0.18)",
+        backgroundColor: "rgba(210, 153, 34, 0.30)",
         boxShadow: "inset 2px 0 0 #d29922",
       },
       ".ccmp-line-conflict": {
@@ -581,6 +668,26 @@ function editorTheme(dark: boolean): Extension {
       ".ccmp-line-sync": {
         backgroundColor: "rgba(56, 189, 248, 0.08)",
         boxShadow: "inset 2px 0 0 #38bdf8",
+      },
+      ".ccmp-align-spacer": {
+        width: "100%",
+        pointerEvents: "none",
+      },
+      ".ccmp-align-insert": {
+        backgroundColor: "rgba(46, 160, 67, 0.30)",
+        boxShadow: "inset 2px 0 0 rgba(46, 160, 67, 0.70)",
+      },
+      ".ccmp-align-delete": {
+        backgroundColor: "rgba(248, 81, 73, 0.30)",
+        boxShadow: "inset 2px 0 0 rgba(248, 81, 73, 0.70)",
+      },
+      ".ccmp-align-replace": {
+        backgroundColor: "rgba(210, 153, 34, 0.30)",
+        boxShadow: "inset 2px 0 0 rgba(210, 153, 34, 0.70)",
+      },
+      ".ccmp-align-conflict": {
+        backgroundColor: "rgba(219, 109, 40, 0.32)",
+        boxShadow: "inset 2px 0 0 rgba(219, 109, 40, 0.75)",
       },
       ".ccmp-word-ins": {
         backgroundColor: "rgba(46, 160, 67, 0.55)",
@@ -803,6 +910,7 @@ export function paneExtensions(
     phrasesCompartment.of(editorPhrases(locale)),
     makeHighlightField(),
     makeCharField(),
+    makeAlignField(),
     makeFindField(),
   ];
 }

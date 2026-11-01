@@ -30,7 +30,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | Syntax highlighting + color schemes + language override | partial (lazy grammar loading for most languages via language-data; dark and light token palettes; manual color-scheme override pending) |
 | File | Line numbers, whitespace, wrap, font, indent, zoom | partial (numbers/whitespace/wrap/current line/font zoom done; indent settings pending) |
 | File | Overview map (chunkmap/filemap) | partial (per-pane change bands coloured by kind, click to jump; viewport indicator and drag-scrolling pending) |
-| File | Scroll lock + Meld-style vertical sync | done (chunk-mapped vertical + horizontal sync with echo lock) |
+| File | Scroll lock + Meld-style vertical sync | done (alignment gap fillers reserve the same space per chunk so identical scroll offsets keep lines level, with colour-tinted filler blocks; chunk-mapped fallback for wrapped/virtualized panes; horizontal mirror) |
 | Folder | 2/3 recursive tree comparison | done (2/3 roots, lazy tree, open pair/triple on double-click) |
 | Folder | Same/Modified/New/Missing/Error + SameFiltered states | partial (all states except SameFiltered; populated by scanner) |
 | Folder | Columns: name/size/mtime/ISO/permissions | done (name/size/modified columns with headers, optional ISO date format and a permissions column with `rwx` mode strings, Windows shows `—`) |

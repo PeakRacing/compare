@@ -9,7 +9,8 @@ built on a Rust engine with a Tauri 2 + React + CodeMirror 6 frontend.
 > Subversion/Bazaar/Darcs/CVS status and diff, image and archive comparison
 > (including 7-Zip helper formats), a three-way merge console, multi-tab
 > navigation, preferences, syntax and intra-line highlighting, sync points,
-> patch export, recent comparisons, all-pane find, per-pane overview maps,
+> Meld-style aligned change blocks (gap fillers keep both sides level while
+> scrolling), patch export, recent comparisons, all-pane find, per-pane overview maps,
 > drag-and-drop opening, `.meldcmp` comparison files (load and save),
 > single-instance window reuse, system/light/dark themes, help/about and a
 > bilingual (English / 简体中文) UI that follows the OS locale are implemented,

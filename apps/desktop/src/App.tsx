@@ -132,11 +132,14 @@ import {
   themeCompartment,
   themeExtension,
   setCharMarks,
+  setAlignSpacers,
   setFindMarks,
   setHighlights,
   viewOptionExtensions,
   viewOptionsCompartment,
+  type AlignSpacer,
   type CharMark,
+  type ChangeKind,
   type Chunk,
   type DiffResult,
   type DocMeta,
@@ -230,6 +233,34 @@ function chunkSpan(chunk: Chunk | MergeChunk, side: PaneSide): [number, number] 
   if (side === "local") return [chunk.local_start, chunk.local_end];
   if (side === "remote") return [chunk.remote_start, chunk.remote_end];
   return [chunk.merged_start, chunk.merged_end];
+}
+
+/** A vertical gap that keeps the panes aligned when one side has more lines. */
+type AlignGap = { line: number; lines: number; kind: ChangeKind };
+
+/**
+ * For every changed chunk, the pane with fewer lines gets a gap so that the
+ * chunk occupies the same vertical space in every pane. This is what makes
+ * the two (or three) editors line up like Meld/VS Code instead of drifting.
+ */
+function alignGapsFor(
+  chunks: Array<Chunk | MergeChunk>,
+  sides: PaneSide[],
+  side: PaneSide,
+): AlignGap[] {
+  const gaps: AlignGap[] = [];
+  for (const chunk of chunks) {
+    if (chunk.kind === "equal") continue;
+    let longest = 0;
+    for (const other of sides) {
+      const [start, end] = chunkSpan(chunk, other);
+      longest = Math.max(longest, end - start);
+    }
+    const [start, end] = chunkSpan(chunk, side);
+    const missing = longest - (end - start);
+    if (missing > 0) gaps.push({ line: start, lines: missing, kind: chunk.kind });
+  }
+  return gaps;
 }
 
 /** A fractional band in the pane overview strip. */
@@ -395,6 +426,7 @@ interface PaneProps {
   highlights: Highlight[];
   charMarks: CharMark[];
   overview: OverviewMark[];
+  alignGaps: AlignGap[];
   side: PaneSide;
   resync: Resync | null;
   viewOptions: ViewOptions;
@@ -410,6 +442,7 @@ function DiffPane({
   highlights,
   charMarks,
   overview,
+  alignGaps,
   side,
   resync,
   viewOptions,
@@ -542,6 +575,38 @@ function DiffPane({
   useEffect(() => {
     viewRef.current?.dispatch({ effects: setCharMarks.of(charMarks) });
   }, [charMarks]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !doc) return;
+    if (viewOptions.wrap) {
+      view.dispatch({ effects: setAlignSpacers.of([]) });
+      return;
+    }
+    // Wait a frame so the font-size/view-options reconfiguration has been
+    // written to the DOM, then measure a real line instead of the cached
+    // height (defaultLineHeight can lag one reconfigure behind).
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        const current = viewRef.current;
+        if (!current || current.state.doc.length === 0) return;
+        const probe = current.contentDOM.querySelector(".cm-line");
+        const measured = probe
+          ? probe.getBoundingClientRect().height
+          : current.defaultLineHeight;
+        const lineHeight =
+          measured > 0 ? measured : Math.round(viewOptions.fontSize * 1.45);
+        const spacers: AlignSpacer[] = alignGaps.map((gap) => ({
+          line: gap.line,
+          height: gap.lines * lineHeight,
+          kind: gap.kind,
+        }));
+        current.dispatch({ effects: setAlignSpacers.of(spacers) });
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alignGaps, viewOptions.wrap, viewOptions.fontSize, doc?.docId]);
 
   useEffect(() => {
     if (!resync || !doc || resync.docId !== doc.docId) return;
@@ -1106,6 +1171,7 @@ export default function App() {
   const [findMatches, setFindMatches] = useState<FindHit[]>([]);
   const [findVersion, setFindVersion] = useState(0);
   const views = useRef<Partial<Record<PaneSide, EditorView | null>>>({});
+  const [viewsVersion, setViewsVersion] = useState(0);
   const syncLock = useRef(0);
   const ignoreBlankRef = useRef(false);
   const pairRef = useRef<PairView | null>(null);
@@ -3348,6 +3414,27 @@ export default function App() {
       )?.[0];
       if (!fromSide) return;
       const scroller = from.scrollDOM;
+      const heights = [...viewsBySide.values()].map(
+        (pane) => pane.scrollDOM.scrollHeight,
+      );
+      const aligned =
+        !viewOptions.wrap &&
+        heights.every((height) => Math.abs(height - heights[0]) <= 2);
+      if (aligned) {
+        // Both editors reserve the same vertical space for each chunk (alignment
+        // gaps), so an identical scrollTop keeps the corresponding lines level.
+        syncLock.current = performance.now() + 160;
+        for (const to of viewsBySide.values()) {
+          if (to === from) continue;
+          to.scrollDOM.scrollTop = scroller.scrollTop;
+          const maxX = to.scrollDOM.scrollWidth - to.scrollDOM.clientWidth;
+          to.scrollDOM.scrollLeft = Math.max(
+            0,
+            Math.min(maxX, scroller.scrollLeft),
+          );
+        }
+        return;
+      }
       const anchorY =
         scroller.scrollTop + scroller.clientHeight * SYNC_ANCHOR;
       const block = from.lineBlockAtHeight(anchorY);
@@ -3392,7 +3479,7 @@ export default function App() {
         view.scrollDOM.removeEventListener("scroll", listener);
       }
     };
-  }, [pair, triple, mode]);
+  }, [pair, triple, mode, viewOptions.wrap, viewsVersion]);
 
   const leftDoc = pair?.left ?? null;
   const rightDoc = pair?.right ?? null;
@@ -3494,6 +3581,11 @@ export default function App() {
     highlights: Highlight[],
     overview: OverviewMark[],
   ) {
+    const alignGaps = pair
+      ? alignGapsFor(pair.chunks, ["left", "right"], side)
+      : triple
+        ? alignGapsFor(triple.chunks, ["local", "merged", "remote"], side)
+        : [];
     return (
       <section className="pane" key={side}>
         {paneHeader(doc, side, fallback, paneLabels[side])}
@@ -3503,6 +3595,7 @@ export default function App() {
             highlights={highlights}
             charMarks={doc ? (inlineMarks[doc.docId] ?? []) : []}
             overview={overview}
+            alignGaps={alignGaps}
             side={side}
             resync={resync}
             viewOptions={viewOptions}
@@ -3517,6 +3610,7 @@ export default function App() {
             }
             onReady={(view) => {
               views.current[side] = view;
+              setViewsVersion((version) => version + 1);
             }}
           />
         ) : (
