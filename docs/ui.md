@@ -22,7 +22,7 @@ secondary commands in menus.
 The empty pair/triple view is a three-slot composer:
 
 ```
-┌ 1 Left · required ┐ ┌ 2 Middle · optional ┐ ┌ 3 Right · 3-way ┐
+┌ 1 Left · required ┐ ┌ 2 Middle · optional ┐ ┌ 3 Right · optional ┐
 │ drop a file here  │ │ drop a file here    │ │ drop a file here│
 │  File…  Folder…   │ │  File…  Folder…     │ │  File…  Folder… │
 └───────────────────┘ └─────────────────────┘ └─────────────────┘

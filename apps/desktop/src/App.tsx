@@ -2107,7 +2107,20 @@ export default function App() {
     }
     const current = composeSlotsRef.current;
     const currentFamily = composeFamily();
-    if (currentFamily && currentFamily !== incomingFamily) {
+    const target = start ?? current.findIndex((slot) => slot === null);
+    if (target < 0) {
+      setComposeError(t("All three slots are full; remove one first"));
+      return;
+    }
+    const overwritten = new Set<number>();
+    for (let offset = 0; offset < incoming.length; offset += 1) {
+      overwritten.add(target + offset);
+    }
+    if (
+      currentFamily &&
+      currentFamily !== incomingFamily &&
+      current.some((slot, index) => slot !== null && !overwritten.has(index))
+    ) {
       setComposeError(
         t("The selected type is {kind}; the other slots must match", {
           kind: familyLabel(currentFamily),
@@ -2115,22 +2128,13 @@ export default function App() {
       );
       return;
     }
-    const target = start ?? current.findIndex((slot) => slot === null);
-    if (target < 0) {
-      setComposeError(t("All three slots are full; remove one first"));
-      return;
-    }
-    if (currentFamily === "image" && target === 2) {
+    if (incomingFamily === "image" && target === 2) {
       setComposeError(t("Image comparisons use two slots"));
       return;
     }
     if (target + incoming.length > 3) {
       setComposeError(t("Not enough empty slots for these items"));
       return;
-    }
-    const overwritten = new Set<number>();
-    for (let offset = 0; offset < incoming.length; offset += 1) {
-      overwritten.add(target + offset);
     }
     const seen = new Set<string>();
     current.forEach((slot, index) => {
@@ -2148,10 +2152,7 @@ export default function App() {
     incoming.forEach((slot, offset) => {
       next[target + offset] = slot;
     });
-    if (
-      slotFamily(incoming[0].kind) === "image" &&
-      next.filter(Boolean).length > 2
-    ) {
+    if (next.filter(Boolean).length > 2 && incomingFamily === "image") {
       setComposeError(t("Image comparisons use two slots"));
       return;
     }

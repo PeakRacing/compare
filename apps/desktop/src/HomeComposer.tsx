@@ -23,7 +23,7 @@ type Props = {
 };
 
 const slotLabels = ["Left", "Middle", "Right"] as const;
-const slotHints = ["Required", "Optional", "Three-way merge"] as const;
+const slotHints = ["Required", "Optional", "Optional"] as const;
 
 export function slotFamily(kind: SlotKind): "file" | "tree" | "image" | "comparison" {
   if (kind === "folder" || kind === "archive") return "tree";
