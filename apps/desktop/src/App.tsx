@@ -25,6 +25,7 @@ import {
 import { VcView, type VcEntry, type VcStatus } from "./VcView";
 import { ImagePairView, type ImageInfo } from "./ImageView";
 import { PatchDialog } from "./PatchDialog";
+import { HelpDialog } from "./HelpDialog";
 import { useI18n } from "./i18n";
 
 type ScanOptions = {
@@ -1071,6 +1072,7 @@ export default function App() {
     () => loadCompareOptions().textFilters,
   );
   const [prefsOpen, setPrefsOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
   const [closePromptDocs, setClosePromptDocs] = useState<DocView[]>([]);
   const [askPrompt, setAskPrompt] = useState<AskPrompt | null>(null);
@@ -3257,7 +3259,10 @@ export default function App() {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       const mod = event.ctrlKey || event.metaKey;
-      if (mod && event.key.toLowerCase() === "s") {
+      if (event.key === "F1") {
+        event.preventDefault();
+        setHelpOpen((open) => !open);
+      } else if (mod && event.key.toLowerCase() === "s") {
         event.preventDefault();
         saveAllRef.current();
       } else if (event.altKey && event.key === "ArrowDown") {
@@ -3561,6 +3566,13 @@ export default function App() {
             <option value="__clear__">{t("Clear recent")}</option>
           )}
         </select>
+        <button
+          className="help-button"
+          title={t("Help (F1)")}
+          onClick={() => setHelpOpen(true)}
+        >
+          ?
+        </button>
         {mode === "vc" ? (
           <>
             <button disabled={vcBusy} onClick={() => void openVc()}>
@@ -4474,6 +4486,7 @@ export default function App() {
           onClose={() => setNewOpen(false)}
         />
       )}
+      {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
       {prefsOpen && (
         <PreferencesDialog
           view={viewOptions}

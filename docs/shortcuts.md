@@ -1,31 +1,32 @@
 # Keyboard shortcuts
 
-Target table, matching Meld's layout where it does not collide with platform
-conventions. `Primary` is Ctrl on Windows/Linux and Cmd on macOS.
+Implemented bindings in the desktop app. `Primary` is Ctrl on Windows/Linux
+and Cmd on macOS; in the app's Help dialog (F1) the same list is shown with the
+platform's key names.
+
+## Global
 
 | Action | Shortcut |
 | --- | --- |
-| Quit | Primary+Q |
-| Preferences | Primary+, |
-| Find | Primary+F |
-| Find next | Primary+G / F3 |
-| Find previous | Primary+Shift+G / Shift+F3 |
-| Replace | Primary+H |
-| Go to line | Primary+I |
-| Next change | Alt+Down / Primary+D |
-| Previous change | Alt+Up / Primary+E |
-| Next pane | Alt+Page Down |
-| Previous pane | Alt+Page Up |
-| Open external editor | Primary+Shift+O |
-| Refresh | F5 / Primary+R |
-| Save | Primary+S |
-| Save as | Primary+Shift+S |
-| Open | Primary+O |
-| New comparison | Primary+N |
-| Toggle overview map | F9 |
-| Zoom in / out / reset | Primary++ / Primary+- / Primary+0 |
-| Add sync point | Primary+Y |
-| Clear sync points | Primary+Shift+Y |
+| Help / about | F1 |
+| Save every modified pane | Primary+S |
+| Find and replace in the active pane | Primary+F |
+| Find in every pane | Primary+Shift+F |
+| Next / previous match | F3 / Shift+F3 |
+| Go to line in the active pane | Primary+I |
+| Close the find bar or dialog | Esc |
 
-Status: these bindings are not wired into the M0 UI yet; they are implemented
-alongside the M1 editor commands.
+## Comparison
+
+| Action | Shortcut |
+| --- | --- |
+| Previous change | Alt+Up / Primary+E |
+| Next change | Alt+Down / Primary+D |
+| Auto-merge (three-way) | Primary+Shift+M |
+| Swap the two file panes | Alt+\\ |
+| Copy the left file over the right one | Alt+Left |
+| Copy the right file over the left one | Alt+Right |
+| Move the active file to the trash | Alt+Delete |
+
+The shortcut table is mirrored in `apps/desktop/src/shortcuts.ts`, which is the
+source of truth used by the in-app Help dialog.
