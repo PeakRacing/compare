@@ -20,3 +20,9 @@ __pycache__/
 /.tmp/
 /perf-out/
 /dist/
+
+# Cargo-generated output in nested workspaces
+debug
+target
+**/mutants.out*/
+rustc-ice-*.txt
