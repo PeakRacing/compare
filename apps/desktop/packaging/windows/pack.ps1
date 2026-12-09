@@ -14,7 +14,7 @@ Set-StrictMode -Version Latest
 if ($env:OS -ne 'Windows_NT') { throw 'The native x64 package is built on Windows.' }
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../../..')).ProviderPath
 $buildRoot = Join-Path $repo '.tmp'
-$prototype = Join-Path $repo 'apps/native-prototype'
+$prototype = Join-Path $repo 'apps/desktop'
 
 function Resolve-BuildDirectory([string]$Path) {
     if (![IO.Path]::IsPathRooted($Path)) { $Path = Join-Path $repo $Path }
@@ -81,7 +81,7 @@ $setup = Join-Path $targetDir "CodeComparison-Native-$version-x64-$suffix.exe"
 if ((Test-Path -LiteralPath $targetDir) -and (Get-ChildItem -LiteralPath $targetDir -Force | Select-Object -First 1)) {
     throw 'Choose a fresh package output directory.'
 }
-$icon = (Get-Item -LiteralPath (Join-Path $repo 'apps/desktop/src-tauri/icons/icon.ico')).FullName
+$icon = (Get-Item -LiteralPath (Join-Path $repo 'apps/desktop/packaging/windows/icon.ico')).FullName
 $isolatedDir = if ($isolated) { Resolve-BuildDirectory $TestDirectory } else { $null }
 $testPrograms = if ($TestRegistrationId) {
     Resolve-BuildDirectory (Join-Path (Split-Path -Parent $isolatedDir) 'Start Menu')

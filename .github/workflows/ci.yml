@@ -20,11 +20,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Linux webview dependencies
+      - name: Install Linux GIO test dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libssl-dev libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+          sudo apt-get install -y libglib2.0-dev
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -32,26 +32,14 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: apps/desktop/package-lock.json
-
-      - name: Build desktop assets
-        working-directory: apps/desktop
-        run: |
-          npm ci
-          npm run build
-
       - name: Format
         run: cargo fmt --all -- --check
 
       - name: Clippy
-        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-features --all-targets -- -D warnings
 
-      - name: Test workspace and desktop backend
-        run: cargo test --locked --workspace
+      - name: Test shared workspace and CLI
+        run: cargo test --locked --workspace --all-features
 
       - name: Exchange saved comparison paths with Linux GIO
         if: runner.os == 'Linux'
@@ -62,13 +50,13 @@ jobs:
     runs-on: windows-latest
     defaults:
       run:
-        working-directory: apps/native-prototype
+        working-directory: apps/desktop
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: "apps/native-prototype -> target"
+          workspaces: "apps/desktop -> target"
 
       - name: Prepare repository comparison clients
         shell: pwsh
@@ -144,9 +132,9 @@ jobs:
         with:
           name: native-image-zoom
           path: |
-            apps/native-prototype/image-zoom-results/image-zoom.json
-            apps/native-prototype/image-zoom-results/pan-*.png
-            apps/native-prototype/image-zoom-results/ccmp-qa-*/mask-*.png
+            apps/desktop/image-zoom-results/image-zoom.json
+            apps/desktop/image-zoom-results/pan-*.png
+            apps/desktop/image-zoom-results/ccmp-qa-*/mask-*.png
           if-no-files-found: ignore
 
       - name: Verify binary address, page and difference navigation
@@ -180,9 +168,9 @@ jobs:
         with:
           name: native-folder-rows
           path: |
-            apps/native-prototype/folder-row-results/**/folder.png
-            apps/native-prototype/folder-row-results/**/*-header.png
-            apps/native-prototype/folder-row-results/**/rows.json
+            apps/desktop/folder-row-results/**/folder.png
+            apps/desktop/folder-row-results/**/*-header.png
+            apps/desktop/folder-row-results/**/rows.json
           if-no-files-found: ignore
 
       - name: Preserve Windows text paint results and reference frames
@@ -191,9 +179,9 @@ jobs:
         with:
           name: native-text-paint
           path: |
-            apps/native-prototype/text-paint-results/*.png
-            apps/native-prototype/text-paint-results/pixel-results.json
-            apps/native-prototype/text-paint-results/ccmp-qa-*/physical-dpi.json
+            apps/desktop/text-paint-results/*.png
+            apps/desktop/text-paint-results/pixel-results.json
+            apps/desktop/text-paint-results/ccmp-qa-*/physical-dpi.json
           if-no-files-found: ignore
 
       - name: Preserve raw text frames on failure
@@ -201,7 +189,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: native-text-paint-raw
-          path: apps/native-prototype/text-paint-results/ccmp-qa-*/*.png
+          path: apps/desktop/text-paint-results/ccmp-qa-*/*.png
           if-no-files-found: ignore
 
       - name: Test real Mercurial rename in native workbench
@@ -226,13 +214,13 @@ jobs:
       CARGO_INCREMENTAL: 0
     defaults:
       run:
-        working-directory: apps/native-prototype
+        working-directory: apps/desktop
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: "apps/native-prototype -> target"
+          workspaces: "apps/desktop -> target"
 
       - name: Install Linux native window and font libraries
         if: runner.os == 'Linux'
@@ -259,20 +247,3 @@ jobs:
         run: |
           cargo test --locked --manifest-path ../../Cargo.toml -p ccmp-service --features repositories --test subversion -- --ignored
           cargo test --locked --bin ccmp-native-preview -- --ignored --exact workbench::tests::subversion_conflict_and_replacement_open_base_pairs_from_the_repository_tab
-
-  frontend:
-    name: Frontend
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/desktop
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: apps/desktop/package-lock.json
-      - run: npm ci
-      - run: npm test
-      - run: npm run build

@@ -4,9 +4,7 @@ Run with Pillow available:
 
     python scripts/make_icon.py
 
-Then regenerate platform icons from apps/desktop:
-
-    npx tauri icon ../../assets/icon-source.png
+The same artwork is exported as a multi-resolution Windows icon.
 """
 
 from __future__ import annotations
@@ -93,7 +91,9 @@ def main() -> None:
     out = Path(__file__).resolve().parents[1] / "assets" / "icon-source.png"
     out.parent.mkdir(parents=True, exist_ok=True)
     image.save(out, "PNG")
-    print(f"wrote {out}")
+    icon = out.parents[1] / "apps/desktop/packaging/windows/icon.ico"
+    image.save(icon, format="ICO", sizes=[(n, n) for n in (16, 24, 32, 48, 64, 128, 256)])
+    print(f"wrote {out} and {icon}")
 
 
 if __name__ == "__main__":

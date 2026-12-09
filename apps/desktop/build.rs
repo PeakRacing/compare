@@ -71,7 +71,7 @@ fn windows_resources() {
     use std::{env, fs, path::PathBuf};
 
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
-    let icon = manifest.join("../desktop/src-tauri/icons/icon.ico");
+    let icon = manifest.join("packaging/windows/icon.ico");
     let icon = icon.display().to_string().replace('\\', "/");
     println!("cargo:rerun-if-changed={icon}");
     let resource = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("app.rc");

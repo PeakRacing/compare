@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).ProviderPath
-$prototype = Join-Path $repo 'apps/native-prototype'
+$prototype = Join-Path $repo 'apps/desktop'
 $packer = Join-Path $prototype 'packaging/windows/pack.ps1'
 if (!$Executable) {
     $Executable = Join-Path $prototype 'target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe'

@@ -1,17 +1,17 @@
 # CodeComparison 原生工作区
 
-这是独立的 Windows x64 原生原型，包含文本、三方合并、十六进制、目录与归档、图片和版本库工作区。它使用 GPUI Kit 0.9.1 和默认后端 gpui-pre 0.3.12。文件读写和比较服务与 Tauri 共用；原型不加入默认打包或发布流程。当前覆盖范围见[原生功能对照](../../docs/native-parity.md)，早期双栏测量保留在 [Windows 双栏验证记录](../../docs/qa-native-prototype.md)。
+这是项目的 GPUI 原生桌面应用，包含文本、三方合并、十六进制、目录与归档、图片和版本库工作区。它使用 GPUI Kit 0.9.1 和默认后端 gpui-pre 0.3.12。文件读写和比较由共享 Rust 服务提供；Windows 默认发布便携程序与 NSIS 安装包。当前覆盖范围见[原生功能对照](../../docs/native-parity.md)，早期双栏测量保留在 [Windows 双栏验证记录](../../docs/qa-native-prototype.md)。
 
 ## 构建与回归
 
 在仓库根目录运行。已用 Rust 1.99.1 MSVC 验证。Release 需要 MSVC C++ 构建工具及带 `fxc.exe` 和 `rc.exe` 的 Windows SDK。GPUI Kit 和 Windows 后端的两个[发布源码包](vendor/README.md)已放入原型，其余依赖由 `Cargo.lock` 固定，第一次获取时仍需访问 Cargo 依赖源。
 
 ```powershell
-cargo fetch --locked --target x86_64-pc-windows-msvc --manifest-path apps/native-prototype/Cargo.toml
-cargo tree --locked --manifest-path apps/native-prototype/Cargo.toml --target x86_64-pc-windows-msvc -e normal
-cargo test --locked --release --manifest-path apps/native-prototype/Cargo.toml --target x86_64-pc-windows-msvc
-cargo test --locked --release --manifest-path apps/native-prototype/Cargo.toml --target x86_64-pc-windows-msvc --example aligned_host
-cargo build --locked --release --manifest-path apps/native-prototype/Cargo.toml --target x86_64-pc-windows-msvc
+cargo fetch --locked --target x86_64-pc-windows-msvc --manifest-path apps/desktop/Cargo.toml
+cargo tree --locked --manifest-path apps/desktop/Cargo.toml --target x86_64-pc-windows-msvc -e normal
+cargo test --locked --release --manifest-path apps/desktop/Cargo.toml --target x86_64-pc-windows-msvc
+cargo test --locked --release --manifest-path apps/desktop/Cargo.toml --target x86_64-pc-windows-msvc --example aligned_host
+cargo build --locked --release --manifest-path apps/desktop/Cargo.toml --target x86_64-pc-windows-msvc
 ```
 
 若 PowerShell 没有找到 Cargo，默认安装下可用 `& (Join-Path $env:USERPROFILE '.cargo\bin\rustup.exe') run stable cargo` 替代。在依赖缓存齐全后，可加 `--offline`。依赖树应包含 `gpui-kit 0.9.1` 和 `gpui-pre 0.3.12`，没有 Tauri、WebView2 和 GPUI Fast。
@@ -23,7 +23,7 @@ cargo build --locked --release --manifest-path apps/native-prototype/Cargo.toml 
 在 Windows 上补跑四项需要系统工具的功能测试时，将 `hg.exe`、`svn.exe` 和 `svnadmin.exe` 所在目录加入当前终端的 PATH。下面的命令使用临时仓库和文件，覆盖 Mercurial 移动、Subversion 冲突与替换，以及文本和目录工作区的回收站操作。
 
 ```powershell
-cargo test --locked --release --manifest-path apps/native-prototype/Cargo.toml --bin ccmp-native-preview -- --ignored --test-threads=1 confirmed_text_trash folder_keyboard_copy_and_recycle mercurial_moved subversion_conflict
+cargo test --locked --release --manifest-path apps/desktop/Cargo.toml --bin ccmp-native-preview -- --ignored --test-threads=1 confirmed_text_trash folder_keyboard_copy_and_recycle mercurial_moved subversion_conflict
 ```
 
 ```powershell
@@ -37,7 +37,7 @@ cargo run --locked --offline --release -p ccmp-service --example pair_perf -- .t
 从 x64 Visual Studio Developer PowerShell 构建带 `windows-qa` 功能的独立测试程序。测试脚本在 Windows 的非输入桌面运行完整工作区，报告当前差异版本对应的布局、主进程工作集和进程树 Private Bytes。脚本为各用例创建临时设置和独立的单实例通道，并通过 Job Object 回收测试进程。
 
 ```powershell
-cargo rustc --locked --release --target x86_64-pc-windows-msvc --manifest-path apps/native-prototype/Cargo.toml --bin ccmp-native-preview --features windows-qa --target-dir .tmp/native-background-build -- -C codegen-units=16 -C llvm-args=-import-instr-limit=0
+cargo rustc --locked --release --target x86_64-pc-windows-msvc --manifest-path apps/desktop/Cargo.toml --bin ccmp-native-preview --features windows-qa --target-dir .tmp/native-background-build -- -C codegen-units=16 -C llvm-args=-import-instr-limit=0
 node scripts/qa/text-fixtures.mjs .tmp/native-background-fixtures
 python scripts/qa/native-background.py --executable .tmp/native-background-build/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe --fixtures .tmp/native-background-fixtures --output .tmp/native-background-run
 ```
@@ -55,18 +55,18 @@ python scripts/qa/native-dpi.py --executable .tmp/native-background-build/x86_64
 
 在实际 150% 显示器上验收时，为上面的 DPI 命令添加 `--system-dpi 144` 并指定新的输出目录。实际 100% 使用 `--system-dpi 96`。该模式读取测试窗口和所在显示器的缩放值，在系统配置匹配时验证编辑区、差异箭头和保存结果。默认模式继续在 100% 环境下验证窗口收到 DPI 变更消息后的行为。
 
-程序路径为 `apps/native-prototype/target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe`。无参数打开首页；两个路径自动识别，三个文件按本地、结果、远端顺序合并；单个版本库路径进入版本库视图。支持 `--diff` 分组、`-L` 栏名和 `.meldcmp`。例如：
+程序路径为 `apps/desktop/target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe`。无参数打开首页；两个路径自动识别，三个文件按本地、结果、远端顺序合并；单个版本库路径进入版本库视图。支持 `--diff` 分组、`-L` 栏名和 `.meldcmp`。例如：
 
 ```powershell
-& 'apps/native-prototype/target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe' 'left.txt' 'right.txt'
-& 'apps/native-prototype/target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe' --auto-merge 'local.txt' 'result.txt' 'remote.txt' --output 'merged.txt'
+& 'apps/desktop/target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe' 'left.txt' 'right.txt'
+& 'apps/desktop/target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe' --auto-merge 'local.txt' 'result.txt' 'remote.txt' --output 'merged.txt'
 ```
 
 同一 Windows 登录会话和权限级别内，再次启动会在已有窗口打开请求。相对路径仍按第二次启动时的工作目录解析。
 
 Linux 和 macOS 的再次启动也通过本地套接字转交给同一用户的主进程。两端校验对方的用户身份；主进程用[文件锁](https://doc.rust-lang.org/std/fs/struct.File.html#method.try_lock)避免同时启动两个窗口，异常退出后可接管遗留的套接字。Linux x64 和 macOS ARM64 的启动通道及测试代码已交叉检查；两平台的原生运行和窗口激活尚未验收。
 
-可在相应系统上执行 `cargo test --locked --release --manifest-path apps/native-prototype/Cargo.toml instance::tests`，在不启动桌面的情况下验证并发启动、遗留套接字恢复和真实子进程转交。
+可在相应系统上执行 `cargo test --locked --release --manifest-path apps/desktop/Cargo.toml instance::tests`，在不启动桌面的情况下验证并发启动、遗留套接字恢复和真实子进程转交。
 
 ## Windows 便携运行与安装测试
 
@@ -77,15 +77,15 @@ Linux 和 macOS 的再次启动也通过本地套接字转交给同一用户的�
 从仓库根目录运行以下命令可生成带版本号的单文件便携 EXE。脚本核对副本的 SHA-256，同一构建可以重复执行。如果输出位置已有不同内容的同名程序，脚本会保留该文件并报告冲突。
 
 ```powershell
-$portable = & ./apps/native-prototype/packaging/windows/portable.ps1 -Executable ./apps/native-prototype/target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe
+$portable = & ./apps/desktop/packaging/windows/portable.ps1 -Executable ./apps/desktop/target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe
 $portable | Select-Object FullName, Length
 ```
 
 需要验证安装流程时，可使用 PowerShell 7 和 NSIS 3 从仓库根目录打包。脚本可使用 PATH 上的 `makensis.exe` 或 Tauri 的本地缓存，也可用 `-MakeNsis` 显式指定编译器。安装包目录需为空，可用 `-OutputDirectory` 指定。
 
 ```powershell
-cargo build --locked --release --target x86_64-pc-windows-msvc --manifest-path apps/native-prototype/Cargo.toml
-& apps/native-prototype/packaging/windows/pack.ps1
+cargo build --locked --release --target x86_64-pc-windows-msvc --manifest-path apps/desktop/Cargo.toml
+& apps/desktop/packaging/windows/pack.ps1
 ```
 
 预览安装包使用独立的当前用户安装项，默认目录为 `%LOCALAPPDATA%\Programs\CodeComparison Native Preview`。程序文件先写入同一目标下的暂存目录；如果已有文件在用，安装程序会短时重试，仍无法更改时保留旧文件。卸载只移除本包的程序文件、登记和快捷方式，设置仍位于 `%APPDATA%\CodeComparison\Native`。原生打包不加入默认发布流程。

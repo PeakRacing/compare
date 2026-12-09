@@ -1,5 +1,6 @@
 [workspace]
 resolver = "3"
+exclude = ["apps/desktop"]
 members = [
     "crates/ccmp-core",
     "crates/ccmp-io",
@@ -9,7 +10,6 @@ members = [
     "crates/ccmp-config",
     "crates/ccmp-service",
     "crates/ccmp-headless",
-    "apps/desktop/src-tauri",
 ]
 default-members = [
     "crates/ccmp-core",
@@ -28,7 +28,7 @@ edition = "2024"
 rust-version = "1.90"
 license = "MIT OR Apache-2.0"
 authors = ["CodeComparison contributors"]
-repository = "https://github.com/codecomparison/codecomparison"
+repository = "https://github.com/PeakRacing/compare"
 
 [workspace.dependencies]
 ccmp-core = { path = "crates/ccmp-core" }

@@ -1,18 +1,8 @@
 # Rust
 /target
-/apps/native-prototype/target/
+/apps/desktop/target/
 **/*.rs.bk
 *.pdb
-
-# Node
-node_modules/
-apps/desktop/dist/
-.vite/
-*.tsbuildinfo
-
-# Tauri
-apps/desktop/src-tauri/gen/
-apps/desktop/src-tauri/target/
 
 # OS / editors
 .DS_Store
@@ -29,3 +19,4 @@ __pycache__/
 /tmp/
 /.tmp/
 /perf-out/
+/dist/
