@@ -47,6 +47,10 @@ jobs:
       - name: Build bundles
         run: npm run tauri build
 
+      - name: Verify Windows CLI help, version and argument errors
+        if: runner.os == 'Windows'
+        run: python ../../scripts/qa/windows-launch-unicode.py ../../target/release/codecomparison.exe
+
       - name: Collect bundles
         shell: bash
         run: |
@@ -54,6 +58,9 @@ jobs:
           find ../../target/release/bundle -maxdepth 2 -type f \
             \( -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' \) \
             -exec cp {} ../../dist/ \;
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cp ../../target/release/codecomparison.exe ../../dist/
+          fi
           ls -lh ../../dist
 
       - uses: actions/upload-artifact@v4

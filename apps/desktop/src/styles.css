@@ -1126,12 +1126,15 @@ button.primary:hover:not(:disabled) {
   overflow: auto;
   display: flex;
   align-items: flex-start;
-  justify-content: center;
+  justify-content: safe center;
   padding: 12px;
   cursor: grab;
 }
 .image-scroll:active {
   cursor: grabbing;
+}
+.image-scroll:not(.fit) img {
+  flex: none;
 }
 .image-scroll.fit {
   align-items: center;

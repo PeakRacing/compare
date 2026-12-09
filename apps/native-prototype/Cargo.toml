@@ -1,0 +1,103 @@
+[package]
+name = "ccmp-native-preview"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+resolver = "3"
+exclude = ["vendor/gpui-kit-0.9.1", "vendor/gpui-pre-windows-0.3.12"]
+
+[features]
+windows-qa = []
+windows-visual-qa = ["windows-qa", "dep:gpui-test-core", "dep:gpui-pre-windows"]
+
+[dependencies]
+async-channel = "2.5"
+ccmp-config = { path = "../../crates/ccmp-config" }
+ccmp-service = { path = "../../crates/ccmp-service", features = ["folders", "images", "repositories", "trash"] }
+chrono = "0.4"
+editor-rope = { package = "ropey", version = "=2.0.0-beta.1", default-features = false }
+futures-lite = "2.6"
+gpui-kit = { path = "vendor/gpui-kit-0.9.1", version = "=0.9.1", default-features = false, features = ["component", "assets"] }
+image = { version = "0.25", default-features = false }
+regex = "1"
+regex-automata = { version = "0.4", default-features = false, features = ["meta", "syntax"] }
+smallvec = "1"
+indexmap = "2"
+syntect = { version = "=5.3.0", default-features = false, features = ["parsing"] }
+# Includes PowerShell rules, which need the Oniguruma regex backend.
+two-face = { version = "=0.4.5", default-features = false, features = ["syntect-onig"] }
+unicode-segmentation = "=1.13.3"
+unicode-properties = { version = "=0.1.5", default-features = false, features = ["general-category"] }
+# Full parses run on structure commands. Enter inspects a bounded excerpt.
+tree-sitter = "=0.26.13"
+tree-sitter-language = "0.1"
+tree-sitter-bash = "=0.25.1"
+tree-sitter-c = "=0.24.2"
+tree-sitter-cpp = "=0.23.4"
+tree-sitter-css = "=0.25.0"
+tree-sitter-go = "=0.25.0"
+tree-sitter-html = "=0.23.2"
+tree-sitter-java = "=0.23.5"
+tree-sitter-javascript = "=0.25.0"
+tree-sitter-less = "=1.0.0"
+tree-sitter-json = "=0.24.8"
+tree-sitter-lua = "=0.4.1"
+tree-sitter-md = "=0.5.3"
+tree-sitter-php = "=0.24.2"
+tree-sitter-python = "=0.25.0"
+tree-sitter-rust = "=0.24.2"
+# The published 1.0.0 build script passes a GCC-only flag to MSVC.
+tree-sitter-scss = { git = "https://github.com/tree-sitter-grammars/tree-sitter-scss", rev = "5da5ba71a558b007b352c505bfcd9095ae337022" }
+tree-sitter-toml-ng = "=0.7.0"
+tree-sitter-typescript = "=0.23.2"
+tree-sitter-xml = "=0.7.0"
+tree-sitter-yaml = "=0.7.2"
+
+[target.'cfg(any(windows, target_os = "linux", target_os = "macos"))'.dependencies]
+serde_json = "1"
+tokio = { version = "1.54", default-features = false, features = ["rt", "net", "io-util", "time"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal", "wayland"] }
+# GPUI's default icons must travel with cross-built debug binaries too.
+rust-embed = { version = "8.14", features = ["debug-embed"] }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+rfd = { version = "=0.17.2", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+gpui-test-core = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"], optional = true }
+gpui-pre-windows = { version = "=0.3.12", features = ["test-support"], optional = true }
+unicode-bidi = "=0.3.18"
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+cc = "1"
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "=3.0.12"
+
+[dev-dependencies]
+gpui-test-core = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
+tar = "0.4"
+tempfile = "3.27"
+url = "2.5"
+
+[target.'cfg(windows)'.dev-dependencies]
+trash = "5"
+
+[patch.crates-io]
+# Unmodified registry source; fxc resolves the HLSL includes from this directory.
+gpui-pre-windows = { path = "vendor/gpui-pre-windows-0.3.12" }
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = "symbols"

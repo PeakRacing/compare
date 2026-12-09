@@ -1,0 +1,45 @@
+[package]
+name = "ccmp-service"
+description = "Shared versioned text comparison and document service"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+trash = ["dep:ccmp-fs"]
+folders = ["dep:ccmp-archive", "dep:ccmp-fs", "dep:tempfile"]
+images = ["dep:image"]
+repositories = ["dep:ccmp-vc"]
+
+[dependencies]
+ccmp-archive = { workspace = true, optional = true }
+ccmp-core.workspace = true
+ccmp-fs = { workspace = true, optional = true }
+ccmp-io.workspace = true
+ccmp-vc = { workspace = true, optional = true }
+corvus-regex-ecma262 = "=0.2.7"
+icu_normalizer = { version = "2.1", default-features = false, features = ["compiled_data"] }
+image = { workspace = true, optional = true }
+rayon.workspace = true
+regex.workspace = true
+ropey.workspace = true
+serde.workspace = true
+sha2 = "0.10"
+similar.workspace = true
+tempfile = { workspace = true, optional = true }
+unicode-segmentation.workspace = true
+
+[dev-dependencies]
+url = "2.5"
+serde_json.workspace = true
+tar.workspace = true
+tempfile.workspace = true
+
+[[test]]
+name = "subversion"
+required-features = ["repositories"]
+
+[[example]]
+name = "folder_preview_perf"
+required-features = ["folders"]

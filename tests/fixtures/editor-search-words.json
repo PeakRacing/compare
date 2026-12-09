@@ -1,0 +1,60 @@
+[
+  {
+    "file": "sample.CSS",
+    "text": "/* 头🧪 */\n.foo-bar {}\n.foo {}\n.前foo {}\n.foo\u0345 {}\n._foo {}",
+    "query": "foo",
+    "replacement": "changed",
+    "expected": "/* 头🧪 */\n.foo-bar {}\n.changed {}\n.前foo {}\n.foo\u0345 {}\n._foo {}"
+  },
+  {
+    "file": "sample.mts",
+    "text": "// 🧪中\nlet $变量 = 1;\nlet 变量 = 2;\nlet 中文变量 = 3;",
+    "query": "变量",
+    "replacement": "新变量",
+    "expected": "// 🧪中\nlet $变量 = 1;\nlet 新变量 = 2;\nlet 中文变量 = 3;"
+  },
+  {
+    "file": "sample.less",
+    "text": "@foo: 1;\n.foo-bar {}\n.foo {}",
+    "query": "foo",
+    "replacement": "changed",
+    "expected": "@foo: 1;\n.foo-bar {}\n.changed {}"
+  },
+  {
+    "file": "sample.scss",
+    "text": "$foo: 1;\n.foo-bar {}\n.foo {}",
+    "query": "foo",
+    "replacement": "changed",
+    "expected": "$foo: 1;\n.foo-bar {}\n.changed {}"
+  },
+  {
+    "file": "sample.r",
+    "text": "my.foo <- 1\nfoo <- 2",
+    "query": "foo",
+    "replacement": "changed",
+    "expected": "my.foo <- 1\nchanged <- 2"
+  },
+  {
+    "file": "sample.txt",
+    "text": "$foo foo-bar foo",
+    "query": "foo",
+    "replacement": "changed",
+    "expected": "$changed changed-bar changed"
+  },
+  {
+    "file": "sample.html",
+    "text": "<!-- 中🧪 -->\n<div class=\"foo-bar\"></div>\n<script>let $foo = 1; let foo = 2;</script>",
+    "cursorAfter": "let $",
+    "query": "foo",
+    "replacement": "changed",
+    "expected": "<!-- 中🧪 -->\n<div class=\"changed-bar\"></div>\n<script>let $foo = 1; let changed = 2;</script>"
+  },
+  {
+    "file": "sample.html",
+    "text": "<!-- 中🧪 -->\n<div class=\"foo-bar\"></div>\n<script>let $foo = 1; let foo = 2;</script>",
+    "cursorAfter": "class=\"f",
+    "query": "foo",
+    "replacement": "changed",
+    "expected": "<!-- 中🧪 -->\n<div class=\"foo-bar\"></div>\n<script>let $changed = 1; let changed = 2;</script>"
+  }
+]

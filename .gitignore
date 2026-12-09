@@ -1,5 +1,6 @@
 # Rust
 /target
+/apps/native-prototype/target/
 **/*.rs.bk
 *.pdb
 
@@ -23,6 +24,8 @@ Thumbs.db
 
 # Logs / local artifacts
 *.log
+__pycache__/
+*.pyc
 /tmp/
 /.tmp/
 /perf-out/

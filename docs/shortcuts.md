@@ -24,9 +24,14 @@ platform's key names.
 | Next change | Alt+Down / Primary+D |
 | Auto-merge (three-way) | Primary+Shift+M |
 | Swap the two file panes | Alt+\\ |
-| Copy the left file over the right one | Alt+Left |
-| Copy the right file over the left one | Alt+Right |
+| Copy the right file over the left one | Alt+Left |
+| Copy the left file over the right one | Alt+Right |
 | Move the active file to the trash | Alt+Delete |
+
+In a focused text editor, Alt+Up and Alt+Down first try to move the current
+line or selected lines. At the top or bottom boundary, when the lines cannot
+move in that direction, the shortcut navigates to the previous or next change.
+Use the toolbar arrows to jump between changes while keeping your text intact.
 
 The shortcut table is mirrored in `apps/desktop/src/shortcuts.ts`, which is the
 source of truth used by the in-app Help dialog.

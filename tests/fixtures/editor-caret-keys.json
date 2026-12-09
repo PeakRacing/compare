@@ -1,0 +1,18 @@
+[
+  ["Ctrl-k","界🧪tail\n甲\n尾",[3,3],"界🧪\n甲\n尾",3,true],
+  ["Ctrl-k","a🧪\n乙\n尾",[3,3],"a🧪乙\n尾",3,true],
+  ["Ctrl-k","aa🧪\nbb\n",[6,2],"aab\n",2,true],
+  ["Ctrl-k","abc",[3,3],"abc",3,false],
+  ["Ctrl-o","  α🧪beta\n尾",[5,5],"  α🧪\nbeta\n尾",5,true],
+  ["Ctrl-o","aaa🧪\nbbb\n尾",[8,3],"aaa\nb\n尾",3,true],
+  ["Ctrl-o","",[0,0],"\n",0,true],
+  ["Ctrl-t","ab",[1,1],"ba",2,true],
+  ["Ctrl-t","甲🧪乙",[1,1],"🧪甲乙",3,true],
+  ["Ctrl-t","é👩‍🚀尾",[2,2],"👩‍🚀é尾",7,true],
+  ["Ctrl-t","🇨🇳🇺🇸x",[4,4],"🇺🇸🇨🇳x",8,true],
+  ["Ctrl-t","a🧪\n乙\n",[3,3],"a\n🧪乙\n",4,true],
+  ["Ctrl-t","a\n🧪果\n",[2,2],"a🧪\n果\n",4,true],
+  ["Ctrl-t","a\n\nb",[2,2],"a\n\nb",3,true],
+  ["Ctrl-t","tail",[0,0],"tail",0,false],
+  ["Ctrl-t","a🧪",[1,3],"a🧪",3,false]
+]

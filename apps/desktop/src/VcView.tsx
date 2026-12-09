@@ -42,13 +42,16 @@ type Props = {
   message: string;
   onMessage: (message: string) => void;
   onRefresh: () => void;
-  onAction: (action: "add" | "unstage" | "discard" | "remove", entry: VcEntry) => void;
+  onAction: (action: VcAction, entry: VcEntry) => void;
   onCompare: (entry: VcEntry) => void;
   onCommit: () => void;
 };
 
+export type VcAction = "add" | "resolve" | "unstage" | "discard" | "remove";
+
 const STATE_LABEL: Record<string, string> = {
   modified: "M",
+  "needs-update": "↓",
   new: "A",
   removed: "R",
   missing: "D",
@@ -93,7 +96,8 @@ export function VcView({
         success: output.success,
         output: output.output || t("(no output)"),
       });
-      if (output.success) onRefresh();
+      // An update can write conflict markers before returning a failure status.
+      if (output.success || command === "update") onRefresh();
     } catch (error) {
       setResult({
         title: command === "update" ? t("Update") : t("Push"),
@@ -157,7 +161,7 @@ export function VcView({
             onDoubleClick={() => onCompare(entry)}
             onClick={() => setSelected(entry.path)}
           >
-            <span className={`vc-state state-${entry.state}`}>
+            <span className={`vc-state state-${entry.state}`} title={entry.state === "needs-update" ? t("Needs update") : undefined}>
               {STATE_LABEL[entry.state] ?? "?"}
             </span>
             <span className="vc-path" title={entry.path}>
@@ -169,16 +173,17 @@ export function VcView({
                 icon="diff"
                 label={t("Compare")}
                 title={t("Compare")}
-                disabled={busy}
+                disabled={busy || entry.path === "." || entry.state === "error"}
                 onClick={() => onCompare(entry)}
               />
-              {entry.state === "conflict" ? (
+              {entry.path === "." || entry.state === "error" || entry.state === "needs-update" ||
+                (entry.state === "conflict" && status.vcs === "cvs") ? null : entry.state === "conflict" ? (
                 <IconButton
                   icon="check"
                   label={t("Resolve")}
                   title={t("Resolve")}
                   disabled={busy || !status.capabilities.add}
-                  onClick={() => onAction("add", entry)}
+                  onClick={() => onAction(status.vcs === "svn" ? "resolve" : "add", entry)}
                 />
               ) : entry.state === "new" || entry.state === "unversioned" ? (
                 <IconButton

@@ -1,0 +1,113 @@
+[
+  {
+    "name": "variable-width lookbehind and emoji",
+    "pattern": "(?<=前(?:缀|缀甲))(?<token>🧪)(?=后)",
+    "text": "🧪后 前缀🧪后 前缀甲🧪后 前缀🧪错",
+    "expected": [[14, 18], [31, 35]]
+  },
+  {
+    "name": "case insensitive numbered backreference",
+    "pattern": "\\b([A-Z]+)-\\1\\b",
+    "text": "one-ONE two-Three xy-xy",
+    "caseSensitive": false,
+    "expected": [[0, 7], [18, 23]]
+  },
+  {
+    "name": "named backreferences and ASCII digits",
+    "pattern": "(?<kind>猫|狗)(?<id>\\d+)=\\k<kind>\\k<id>",
+    "text": "猫9=猫9 狗1=猫1 狗2=狗2 狗１=狗１",
+    "expected": [[0, 9], [20, 29]]
+  },
+  {
+    "name": "negative lookbehind and negative lookahead",
+    "pattern": "(?<!bad)foo(?!bar)",
+    "text": "badfoo foobar foo",
+    "expected": [[14, 17]]
+  },
+  {
+    "name": "document anchors don't match an inner line",
+    "pattern": "^(?:中|abc)$",
+    "text": "中\nabc\n",
+    "expected": []
+  },
+  {
+    "name": "editor anchors match individual lines",
+    "scope": "editor",
+    "pattern": "^(?:中|abc)$",
+    "text": "中\nabc\n",
+    "expected": [[0, 3], [4, 7]]
+  },
+  {
+    "name": "document search skips empty matches and advances a code point",
+    "pattern": "^|(?=🧪)|a",
+    "text": "🧪a\n",
+    "expected": [[4, 5]]
+  },
+  {
+    "name": "editor can match the starts and ends of empty lines",
+    "scope": "editor",
+    "pattern": "^|$",
+    "text": "甲🧪\n\n乙\n",
+    "expected": [[0, 0], [7, 7], [8, 8], [9, 9], [12, 12], [13, 13]]
+  },
+  {
+    "name": "editor can consume a normalized line break",
+    "scope": "editor",
+    "pattern": "(?<=左\\n)(?<token>🧪)\\s+右",
+    "text": "左\n🧪\t右\n错🧪右",
+    "expected": [[4, 12]]
+  },
+  {
+    "name": "unmatched capture is an empty backreference",
+    "scope": "editor",
+    "pattern": "^(a|(b))\\2c$",
+    "text": "ac\nbbc\nbc",
+    "expected": [[0, 2], [3, 6]]
+  },
+  {
+    "name": "Unicode flags still make backslash-d ASCII",
+    "pattern": "\\d+",
+    "text": "١２78",
+    "expected": [[5, 7]]
+  },
+  {
+    "name": "Unicode property escape with supplementary text before a match",
+    "pattern": "\\p{Script=Han}+",
+    "text": "🧪中文あ漢",
+    "expected": [[4, 10], [13, 16]]
+  },
+  {
+    "name": "Unicode case-folded word class",
+    "pattern": "\\w+",
+    "text": "K ſ 中 9",
+    "caseSensitive": false,
+    "expected": [[0, 3], [4, 6], [11, 12]]
+  },
+  {
+    "name": "dot excludes the Unicode line separator",
+    "pattern": ".",
+    "text": "中\u2028🧪\u2029!",
+    "expected": [[0, 3], [6, 10], [13, 14]]
+  },
+  {
+    "name": "invalid Unicode identity escape",
+    "pattern": "\\q",
+    "text": "q",
+    "expected": null
+  },
+  {
+    "name": "editor whole-word regex sees the neighboring grapheme",
+    "scope": "editor",
+    "pattern": "w.rd",
+    "text": "a\u0301word word word\u0345",
+    "wholeWord": true,
+    "expected": [[8, 12]]
+  },
+  {
+    "name": "invalid editor expression",
+    "scope": "editor",
+    "pattern": "(?<group>a)(?<group>b)",
+    "text": "ab",
+    "expected": null
+  }
+]

@@ -8,11 +8,16 @@ description = "Folder scanning and comparison for CodeComparison"
 
 [dependencies]
 rayon.workspace = true
+same-file = "1.0.6"
 serde.workspace = true
+sha2 = "0.10.9"
 thiserror.workspace = true
 trash.workspace = true
 tracing.workspace = true
-walkdir.workspace = true
-
-[dev-dependencies]
 tempfile.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+ccmp-io.workspace = true
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
+windows-core = "0.62"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }

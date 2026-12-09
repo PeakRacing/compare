@@ -1,0 +1,34 @@
+[
+  {
+    "file": "sample.js",
+    "doc": "// lead\nfunction sample() {\n  // 中文🧪\n}\nother();\n// end",
+    "from": 27,
+    "to": 39,
+    "after": "// lead\nfunction sample() {\n  \nother();\n// end",
+    "caret": 30
+  },
+  {
+    "file": "sample.js",
+    "doc": "function sample() {\n  body(\n    中文🧪);\n}\nother();",
+    "from": 27,
+    "to": 40,
+    "after": "function sample() {\n  body(\n    \nother();",
+    "caret": 32
+  },
+  {
+    "file": "sample.py",
+    "doc": "def f():\n    return \"中文🧪\"\nnext()",
+    "from": 8,
+    "to": 27,
+    "after": "def f():\n  next()",
+    "caret": 11
+  },
+  {
+    "file": "sample.js",
+    "doc": "function sample() {\n  first();\n  two();\n}",
+    "from": 22,
+    "to": 39,
+    "after": "function sample() {\n  \n  \n}",
+    "caret": 25
+  }
+]

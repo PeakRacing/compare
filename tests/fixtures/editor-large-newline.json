@@ -1,0 +1,245 @@
+[
+  {
+    "doc": "  fn top() {}",
+    "anchor": 12,
+    "head": 12,
+    "tabSize": 4,
+    "blank": false,
+    "after": "  fn top() {\n  \n  }",
+    "caret": 15
+  },
+  {
+    "doc": "  []",
+    "anchor": 3,
+    "head": 3,
+    "tabSize": 4,
+    "blank": false,
+    "after": "  [\n  \n  ]",
+    "caret": 6
+  },
+  {
+    "doc": "()",
+    "anchor": 1,
+    "head": 1,
+    "tabSize": 4,
+    "blank": false,
+    "after": "(\n\n)",
+    "caret": 2
+  },
+  {
+    "doc": "",
+    "anchor": 0,
+    "head": 0,
+    "tabSize": 4,
+    "blank": false,
+    "after": "\n",
+    "caret": 1
+  },
+  {
+    "doc": "\t  中文🧪  ",
+    "anchor": 9,
+    "head": 9,
+    "tabSize": 8,
+    "blank": false,
+    "after": "\t  中文🧪  \n          ",
+    "caret": 20
+  },
+  {
+    "doc": "\t  甲  \t尾",
+    "anchor": 4,
+    "head": 4,
+    "tabSize": 4,
+    "blank": false,
+    "after": "\t  甲\n      尾",
+    "caret": 11
+  },
+  {
+    "doc": "    甲",
+    "anchor": 2,
+    "head": 2,
+    "tabSize": 4,
+    "blank": false,
+    "after": "\n    甲",
+    "caret": 5
+  },
+  {
+    "doc": "preamble\n    甲",
+    "anchor": 11,
+    "head": 11,
+    "tabSize": 4,
+    "blank": false,
+    "after": "preamble\n  \n    甲",
+    "caret": 16
+  },
+  {
+    "doc": "preamble\n    ",
+    "anchor": 11,
+    "head": 11,
+    "tabSize": 4,
+    "blank": false,
+    "after": "preamble\n\n    ",
+    "caret": 14
+  },
+  {
+    "doc": "甲🙂\n\t  中🧪  尾",
+    "anchor": 10,
+    "head": 7,
+    "tabSize": 8,
+    "blank": false,
+    "after": "甲🙂\n\t  \n          尾",
+    "caret": 18
+  },
+  {
+    "doc": "  甲\n  乙  丙",
+    "anchor": 7,
+    "head": 2,
+    "tabSize": 4,
+    "blank": false,
+    "after": "\n    丙",
+    "caret": 3
+  },
+  {
+    "doc": "\talpha\n  beta\n\tz",
+    "anchor": 16,
+    "head": 9,
+    "tabSize": 8,
+    "blank": true,
+    "after": "\talpha\n  beta\n\tz\n        ",
+    "caret": 25
+  },
+  {
+    "doc": "\t  段尾",
+    "anchor": 3,
+    "head": 3,
+    "tabSize": 8,
+    "blank": true,
+    "after": "\t  段尾\n          ",
+    "caret": 16
+  },
+  {
+    "doc": "    ",
+    "anchor": 2,
+    "head": 2,
+    "tabSize": 4,
+    "blank": true,
+    "after": "\n    ",
+    "caret": 5
+  },
+  {
+    "doc": "xx\n \ta",
+    "anchor": 5,
+    "head": 5,
+    "tabSize": 4,
+    "blank": false,
+    "after": "xx\n \t\n    a",
+    "caret": 10
+  },
+  {
+    "doc": "x \tend",
+    "anchor": 2,
+    "head": 2,
+    "tabSize": 4,
+    "blank": false,
+    "after": "x\nend",
+    "caret": 3
+  },
+  {
+    "doc": "\t甲﻿\t尾",
+    "anchor": 2,
+    "head": 2,
+    "tabSize": 8,
+    "blank": false,
+    "after": "\t甲\n        尾",
+    "caret": 11
+  },
+  {
+    "doc": "                                                                                                   code",
+    "anchor": 99,
+    "head": 99,
+    "tabSize": 4,
+    "blank": false,
+    "after": "\n                                                                                                   code",
+    "caret": 100
+  },
+  {
+    "doc": "                                                                                                    code",
+    "anchor": 100,
+    "head": 100,
+    "tabSize": 4,
+    "blank": false,
+    "after": "                                                                                                    \n                                                                                                    code",
+    "caret": 201
+  },
+  {
+    "doc": "  空格 {  }",
+    "anchor": 7,
+    "head": 7,
+    "tabSize": 4,
+    "blank": false,
+    "after": "  空格 { \n  }",
+    "caret": 10
+  },
+  {
+    "doc": "甲\n[）",
+    "anchor": 3,
+    "head": 3,
+    "tabSize": 4,
+    "blank": false,
+    "after": "甲\n[\n）",
+    "caret": 4
+  },
+  {
+    "doc": "  例{}\n尾",
+    "anchor": 4,
+    "head": 4,
+    "tabSize": 4,
+    "blank": true,
+    "after": "  例{}\n  \n尾",
+    "caret": 8
+  },
+  {
+    "doc": "\t\t正文",
+    "anchor": 1,
+    "head": 1,
+    "tabSize": 4,
+    "blank": false,
+    "after": "\n        正文",
+    "caret": 9
+  },
+  {
+    "doc": "  \n\t保留🧪正文\n末行",
+    "anchor": 8,
+    "head": 1,
+    "tabSize": 4,
+    "blank": true,
+    "after": "  \n\t保留🧪正文\n    \n末行",
+    "caret": 15
+  },
+  {
+    "doc": "  \n    \n末行",
+    "anchor": 1,
+    "head": 4,
+    "tabSize": 4,
+    "blank": true,
+    "after": "  \n\n    \n末行",
+    "caret": 8
+  },
+  {
+    "doc": "  \nkeep!\n",
+    "anchor": 1,
+    "head": 5,
+    "tabSize": 4,
+    "blank": true,
+    "after": "  \nkeep!\n\n",
+    "caret": 9
+  },
+  {
+    "doc": "  甲🧪",
+    "anchor": 0,
+    "head": 0,
+    "tabSize": 4,
+    "blank": false,
+    "after": "\n甲🧪",
+    "caret": 1
+  }
+]

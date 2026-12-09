@@ -1,85 +1,67 @@
-# User interface
+# Desktop interface
 
-CodeComparison uses a compact, editor-style chrome modelled on VS Code,
-Beyond Compare and Meld: one primary action per row, icon-first controls, and
-secondary commands in menus.
+The start screen has one drop area. Drop two items anywhere in it, or use
+the **File…** and **Folder…** buttons to choose each side. A drop on an input
+card targets that side. **Auto** detects text, images, binaries, directories,
+archives and saved `.meldcmp` files. A directory can be compared with an
+archive. Unsupported mixes, missing paths and duplicates show an inline
+message and leave the current inputs in place.
 
-```
-┌ AppBar ───────────────────────────────────────────────┐ 44 px
-│ brand   Compare ▾   Recent ▾            save ☀ ⚙ ? │
-├ TabStrip ─────────────────────────────────────────────┤ 34 px
-│ tab  tab  +                                           │
-├ SessionBar (file comparisons only) ───────────────────┤ 38 px
-│ left chip   ⇄   right chip   双栏/三路   Compare  save │
-├ ActionBar ────────────────────────────────────────────┤ 34 px
-│ ‹ › 0/6  copy ← →  🗑  ⋯   …   find  view  options  ⋯ │
-├ Panes / folder / VC / image content ──────────────────┤
-├ StatusBar ────────────────────────────────────────────┤ 24 px
-```
+Choose **Three-way merge** to show Local, Result and Remote, or use **Add
+third input** for an optional third text file or folder. **Hex** and **Images**
+use two sides. **Version control** opens a local repository. The most recent
+comparisons can be opened directly from the start screen. History remembers
+an explicitly selected text or hex view and the decoder selected in each text
+pane. Automatic decoding runs again against the current file contents.
 
-## Home composer
+| Workspace | Main controls |
+| --- | --- |
+| Text and merge | Save, find in every pane, previous/next change, and **Differences**. The differences list can be collapsed and becomes a drawer in a narrow window. |
+| Directory and archive | Folders use gold icons and bold names; file icons identify code, images, archives and links. A missing side keeps the corresponding name visible. Status symbols and filters show differences, while tree indentation leaves size and date columns aligned. Expand folders or switch to the flat list. Review the exact paths before copy or trash. Incomplete scans and extracted archives cannot be written through the directory view. |
+| Hex | Jump to a byte offset, move between byte differences, and open the pair as text. The read-only hex view compares by offset and supports up to 128 MiB per side. |
+| Image | Fit, actual size, zoom and show differing pixels. |
+| Repository | Refresh, open a change and run commands supported by the current VCS adapter. |
 
-The empty pair/triple view is a three-slot composer:
+Text differences have curved connectors between the panes and unboxed arrows
+beside each visible change block. The 24 px hit areas show a soft circular
+background on hover and a visible circular outline for keyboard focus;
+reduced-motion preferences disable the small hover movement.
+Click **→** to copy that block from left to right,
+or **←** for right to left; the selected toolbar change does not affect the
+arrow's target. In a three-way comparison the arrows point from Local or
+Remote into Result. Each copy is undoable. Actions are unavailable while the
+comparison is out of date or the destination is read-only.
 
-```
-┌ 1 Left · required ┐ ┌ 2 Middle · optional ┐ ┌ 3 Right · optional ┐
-│ drop a file here  │ │ drop a file here    │ │ drop a file here│
-│  File…  Folder…   │ │  File…  Folder…     │ │  File…  Folder… │
-└───────────────────┘ └─────────────────────┘ └─────────────────┘
-type locked: File — other slots must match
-[ Compare ]  select 1 more item                       [ Clear ]
-```
+Directory entries use a distinct foreground, tinted background and side stripe
+for each state: **green +** for new, **blue ±** for modified, **orange −** for
+missing, **purple ≠** for a file/directory type conflict, and **rose !** for an
+error. Unchanged entries use the neutral palette. Filters use the same colours
+and count entries with that state on any active side, so a one-sided entry
+appears in both New and Missing. Missing names remain visible opposite the
+existing file or folder. Colours are adjusted for both themes; symbols and
+labels keep the state readable without relying on colour alone.
 
-- Any slot accepts a click (the whole card) or a drop. Types are detected in
-  the backend (`path_kinds`): `file`, `folder`, `image`, `archive`,
-  `comparison` (`.meldcmp`) and `missing`.
-- The first item locks the family: `file`; `folder`/`archive` (both are tree
-  comparisons and can be mixed); `image` (exactly two slots, the third is
-  disabled). Selecting a mismatched, duplicate, missing or overflowing path
-  keeps the existing slots and shows an inline red message.
-- Two filled slots compare as a pair (gaps are allowed, e.g. slots 1 and 3);
-  three filled slots open the three-way merge in slot order (local, merged,
-  remote). A lone `.meldcmp` loads its saved comparison immediately.
-- Dropping on a specific card fills that slot; dropping elsewhere on the home
-  view fills the first empty slot. Dragging over the window highlights only
-  the card under the pointer.
-- `Compare ▾` items pre-open the matching picker (files/folders may select
-  several at once) and then keep the user in the composer so the remaining
-  slot can be chosen. `New comparison tab` returns to an empty composer.
+In tree view, filtering keeps the folders that lead to matching entries,
+including when their children have not been expanded. In the flat list, the
+filter counts cover the entries available there. A file/folder type conflict
+appears once in that list. Clearing every status filter gives an empty list.
 
-## Where commands live
+In a text pane, use its encoding selector to re-open that side with a
+specific decoder, and its LF / CRLF / CR selector to change the line endings
+on the next save. **Ignore line ending style** is enabled by default in
+comparison options. Turning it off makes LF, CRLF and CR compare differently;
+an absent final newline is still significant. **Open as hex** is in the
+text workspace menu. Reopening as a different mode or encoding keeps any
+unsaved edits in their original tab.
 
-- **Compare ▾** – new file/folder/VC/image comparison, new comparison tab.
-- **Recent ▾** – reopen a recent comparison or clear the list.
-- **Session bar** – side chips replace the old `Open left…` / `Open right…`
-  buttons: click a chip to pick a file. The middle swap button exchanges the
-  panes; the segmented control switches between two panes and three-way merge;
-  the primary button re-runs the comparison.
-- **Action bar** – change navigation (`‹`/`›`, `Alt+↑`/`Alt+↓`), chunk actions
-  (copy right/left, delete, change menu), the find popover, and three menus:
-  - `view` (sliders): word wrap, line numbers, current line, whitespace, font
-  - `options` (diff): ignore blank lines, text filters, sync points, patch,
-    preferences
-  - `⋯` (more): save all, swap, push/pull, open file, copy path, delete file,
-    go to line, find in current pane
-- **Pane header** – save, save as, revert and lock are icon buttons; the title
-  shows the dirty dot and encoding/EOL/line metadata.
-- **Folder view** – the mode bar picks folders and opens the options popover
-  (case, symlinks, shallow scan, filters, compare three folders). The folder
-  action bar has copy directions, delete, compare marked/differing, a `⋯` menu
-  (clear marks, flatten) and state filter chips.
-- **Version control** – mode bar opens/refreshes the repository; the list
-  shows state badges and hover actions; the bottom commit bar keeps the
-  message, update/push and commit together.
-- **Image view** – fit, 100 %, zoom, sync and pixel-difference controls in a
-  single toolbar; the difference view replaces both panes.
-- **Preferences / Help** are modals from the AppBar; **New comparison** returns
-  to the home composer instead of opening a modal.
+The tab strip preserves editor selection, scroll position and undo history.
+Save reports success for the version that reached disk; newer edits still
+show the unsaved marker. If disk content changed, choose **Reload**,
+**Save as**, or **Cancel**. If the original encoding cannot represent an
+edit, choose **Save as UTF-8** or keep the text open.
 
-## Responsiveness
-
-The shell is designed to stay on one row down to a 960×600 window (944 px
-client width); labels are short, secondary controls are icon-only, and longer
-content truncates with a tooltip. Layout uses the theme tokens in
-`apps/desktop/src/styles.css` so light and dark themes share the same
-structure.
+At 4 MiB or 100,000 lines per pane, the editor suspends syntax and inline
+decorations to keep editing and scrolling responsive. Full line differences,
+merge actions, search and save remain available. `Ctrl+S` saves,
+`Ctrl+Shift+F` searches the panes, `Alt+↑`/`Alt+↓` move between changes,
+and `F1` lists shortcuts. Theme and language can be changed from Preferences.

@@ -13,7 +13,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ChangeKind, Diff};
+use crate::{Algorithm, ChangeKind, Diff, DiffSide, diff_pair};
 
 /// A chunk of the three-way view with aligned ranges in all panes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -222,94 +222,186 @@ pub enum MergeSide {
     Remote,
 }
 
-fn side_lines(side: &crate::DiffSide, range: &Range<u32>) -> Vec<String> {
-    side.lines()
-        .skip(range.start as usize)
-        .take((range.end - range.start) as usize)
-        .map(str::to_owned)
-        .collect()
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MergeOperation {
+    Auto,
+    Pull(MergeSide),
+    Resolve(MergeSide),
 }
 
-fn compute_chunks(
-    merged: &str,
-    local: &str,
-    remote: &str,
-) -> (
-    Vec<MergeChunk>,
-    crate::DiffSide,
-    crate::DiffSide,
-    crate::DiffSide,
-) {
-    use crate::{Algorithm, DiffSide, diff_pair};
-
-    let merged_side = DiffSide::new(merged.to_owned());
-    let local_side = DiffSide::new(local.to_owned());
-    let remote_side = DiffSide::new(remote.to_owned());
-    let local_diff = diff_pair(&merged_side, &local_side, Algorithm::Histogram);
-    let remote_diff = diff_pair(&merged_side, &remote_side, Algorithm::Histogram);
-    let chunks = combine(
-        &local_diff,
-        &remote_diff,
-        merged_side.line_count(),
-        local_side.line_count(),
-        remote_side.line_count(),
-    );
-    (chunks, merged_side, local_side, remote_side)
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct LineBlock<'a> {
+    text: &'a str,
+    tags: &'a [u8],
+    // A block containing one empty line and a block containing no lines
+    // have the same bytes but are different when joined to their neighbors.
+    lines: usize,
 }
 
-/// Auto-merge LOCAL and REMOTE changes into the MERGED pane.
-///
-/// Non-conflicting changes from either side are applied. A conflict is resolved
-/// automatically when the two sides agree, or when one side is unchanged from
-/// the middle; anything else is left as a `<<<<<<< LOCAL` marker block.
-pub fn auto_merge(merged: &str, local: &str, remote: &str) -> AutoMergeOutput {
-    let (chunks, merged_side, local_side, remote_side) = compute_chunks(merged, local, remote);
+impl<'a> LineBlock<'a> {
+    fn at(side: &'a DiffSide, range: &Range<u32>) -> Self {
+        let (text, tags) = side.slice_text_and_tags(range.start, range.end);
+        Self {
+            text,
+            tags,
+            lines: range.len(),
+        }
+    }
+}
 
-    let mut out: Vec<String> = Vec::new();
-    let mut unresolved = 0usize;
-    let mut applied = 0usize;
-    for chunk in chunks {
-        let middle = side_lines(&merged_side, &chunk.merged);
-        let left = side_lines(&local_side, &chunk.local);
-        let right = side_lines(&remote_side, &chunk.remote);
-        match chunk.kind {
-            ChangeKind::Equal => out.extend(middle),
-            ChangeKind::Conflict => {
-                if left == right {
-                    out.extend(left);
-                    applied += 1;
-                } else if left == middle {
-                    out.extend(right);
-                    applied += 1;
-                } else if right == middle {
-                    out.extend(left);
-                    applied += 1;
-                } else {
-                    out.push("<<<<<<< LOCAL".to_owned());
-                    out.extend(left);
-                    out.push("=======".to_owned());
-                    out.extend(right);
-                    out.push(">>>>>>> REMOTE".to_owned());
-                    unresolved += 1;
-                }
-            }
-            _ => {
-                // Exactly one side changed for this chunk.
-                if left != middle {
-                    out.extend(left);
-                } else {
-                    out.extend(right);
-                }
-                applied += 1;
-            }
+struct MergeWriter<F> {
+    text: String,
+    lines: usize,
+    map_rows: F,
+}
+
+impl<F: FnMut(Option<Range<u32>>, &[u8], usize)> MergeWriter<F> {
+    fn copy(&mut self, block: LineBlock<'_>, result_rows: Option<Range<u32>>) {
+        if block.lines > 0 {
+            (self.map_rows)(result_rows, block.tags, self.lines);
+            self.push(block);
         }
     }
 
+    fn push(&mut self, block: LineBlock<'_>) {
+        if self.lines != 0 {
+            self.text.push('\n');
+        }
+        self.text.push_str(block.text);
+        self.lines += block.lines;
+    }
+
+    fn line(&mut self, text: &'static str) {
+        self.push(LineBlock {
+            text,
+            tags: &[],
+            lines: 1,
+        });
+    }
+}
+
+/// Merge using borrowed line indexes. Reports retained and one-for-one
+/// replacement ranges with their new starting rows, for per-line metadata.
+pub fn merge_indexed(
+    merged: &DiffSide,
+    local: &DiffSide,
+    remote: &DiffSide,
+    operation: MergeOperation,
+    mut map_result_rows: impl FnMut(Range<u32>, usize),
+) -> AutoMergeOutput {
+    let local_diff = diff_pair(merged, local, Algorithm::Histogram);
+    let remote_diff = diff_pair(merged, remote, Algorithm::Histogram);
+    let chunks = combine(
+        &local_diff,
+        &remote_diff,
+        merged.line_count(),
+        local.line_count(),
+        remote.line_count(),
+    );
+    merge_chunks(
+        merged,
+        local,
+        remote,
+        chunks,
+        operation,
+        |rows, _, start| {
+            if let Some(rows) = rows {
+                map_result_rows(rows, start);
+            }
+        },
+    )
+}
+
+/// Render the supplied three-way alignment. Each copied block reports its
+/// source tags, any one-to-one result rows, and its first output row.
+pub fn merge_chunks(
+    merged: &DiffSide,
+    local: &DiffSide,
+    remote: &DiffSide,
+    chunks: Vec<MergeChunk>,
+    operation: MergeOperation,
+    map_rows: impl FnMut(Option<Range<u32>>, &[u8], usize),
+) -> AutoMergeOutput {
+    let mut out = MergeWriter {
+        text: String::with_capacity(merged.text().len()),
+        lines: 0,
+        map_rows,
+    };
+    let mut unresolved = 0usize;
+    let mut applied = 0usize;
+    for chunk in chunks {
+        let middle = LineBlock::at(merged, &chunk.merged);
+        if chunk.kind == ChangeKind::Equal {
+            out.copy(middle, Some(chunk.merged));
+            continue;
+        }
+        let chosen = match operation {
+            MergeOperation::Auto => {
+                let left = LineBlock::at(local, &chunk.local);
+                let right = LineBlock::at(remote, &chunk.remote);
+                let chosen = if chunk.kind == ChangeKind::Conflict
+                    && left != right
+                    && left != middle
+                    && right != middle
+                {
+                    out.line("<<<<<<< LOCAL");
+                    out.copy(left, None);
+                    out.line("=======");
+                    out.copy(right, None);
+                    out.line(">>>>>>> REMOTE");
+                    unresolved += 1;
+                    continue;
+                } else if left != middle {
+                    left
+                } else {
+                    right
+                };
+                applied += 1;
+                chosen
+            }
+            MergeOperation::Pull(_) if chunk.kind == ChangeKind::Conflict => {
+                unresolved += 1;
+                middle
+            }
+            MergeOperation::Pull(side) | MergeOperation::Resolve(side) => {
+                let chosen = match side {
+                    MergeSide::Local => LineBlock::at(local, &chunk.local),
+                    MergeSide::Remote => LineBlock::at(remote, &chunk.remote),
+                };
+                if chosen != middle {
+                    applied += 1;
+                }
+                chosen
+            }
+        };
+        let retained = (chosen.lines == middle.lines).then_some(chunk.merged);
+        out.copy(chosen, retained);
+    }
     AutoMergeOutput {
-        text: out.join("\n"),
+        text: out.text,
         unresolved,
         applied,
     }
+}
+
+fn merge_texts(
+    merged: &str,
+    local: &str,
+    remote: &str,
+    operation: MergeOperation,
+) -> AutoMergeOutput {
+    merge_indexed(
+        &DiffSide::new(merged),
+        &DiffSide::new(local),
+        &DiffSide::new(remote),
+        operation,
+        |_, _| {},
+    )
+}
+
+/// Apply changes from either side and mark conflicts that need a decision.
+pub fn auto_merge(merged: &str, local: &str, remote: &str) -> AutoMergeOutput {
+    merge_texts(merged, local, remote, MergeOperation::Auto)
 }
 
 /// Pull every non-conflicting change from one side into the MERGED pane.
@@ -318,67 +410,13 @@ pub fn auto_merge(merged: &str, local: &str, remote: &str) -> AutoMergeOutput {
 /// actions; use [`auto_merge`] to also resolve unambiguous conflicts, or
 /// [`resolve_all`] to take one side everywhere.
 pub fn pull_all(merged: &str, local: &str, remote: &str, side: MergeSide) -> AutoMergeOutput {
-    let (chunks, merged_side, local_side, remote_side) = compute_chunks(merged, local, remote);
-
-    let mut out: Vec<String> = Vec::new();
-    let mut applied = 0usize;
-    let mut unresolved = 0usize;
-    for chunk in chunks {
-        let middle = side_lines(&merged_side, &chunk.merged);
-        let chosen = match side {
-            MergeSide::Local => side_lines(&local_side, &chunk.local),
-            MergeSide::Remote => side_lines(&remote_side, &chunk.remote),
-        };
-        match chunk.kind {
-            ChangeKind::Equal => out.extend(middle),
-            ChangeKind::Conflict => {
-                out.extend(middle);
-                unresolved += 1;
-            }
-            _ => {
-                if chosen != middle {
-                    out.extend(chosen);
-                    applied += 1;
-                } else {
-                    out.extend(middle);
-                }
-            }
-        }
-    }
-
-    AutoMergeOutput {
-        text: out.join("\n"),
-        unresolved,
-        applied,
-    }
+    merge_texts(merged, local, remote, MergeOperation::Pull(side))
 }
 
 /// Resolve every chunk by taking `side` verbatim: conflicts, inserts and
 /// replacements all follow the chosen pane, so no conflict markers remain.
 pub fn resolve_all(merged: &str, local: &str, remote: &str, side: MergeSide) -> AutoMergeOutput {
-    let (chunks, merged_side, local_side, remote_side) = compute_chunks(merged, local, remote);
-
-    let mut out: Vec<String> = Vec::new();
-    let mut applied = 0usize;
-    for chunk in chunks {
-        let middle = side_lines(&merged_side, &chunk.merged);
-        let chosen = match side {
-            MergeSide::Local => side_lines(&local_side, &chunk.local),
-            MergeSide::Remote => side_lines(&remote_side, &chunk.remote),
-        };
-        if chunk.kind == ChangeKind::Equal || chosen == middle {
-            out.extend(middle);
-        } else {
-            out.extend(chosen);
-            applied += 1;
-        }
-    }
-
-    AutoMergeOutput {
-        text: out.join("\n"),
-        unresolved: 0,
-        applied,
-    }
+    merge_texts(merged, local, remote, MergeOperation::Resolve(side))
 }
 
 #[cfg(test)]
@@ -568,5 +606,48 @@ mod tests {
         assert_eq!(out.text, "a\nR\nc\n");
         assert_eq!(out.unresolved, 0);
         assert_eq!(out.applied, 1);
+    }
+
+    #[test]
+    fn bulk_merge_keeps_empty_rows_and_distinguishes_an_empty_file_from_an_inserted_line() {
+        assert_eq!(auto_merge("", "\n", "").text, "\n");
+        assert_eq!(auto_merge("甲\n", "甲", "甲\n").text, "甲");
+        assert_eq!(
+            auto_merge("甲\n乙\n", "甲\n\n乙\n", "甲\n乙\n").text,
+            "甲\n\n乙\n"
+        );
+        assert_eq!(auto_merge("", "", "").text, "");
+        assert_eq!(
+            auto_merge("top\nbase\nbottom", "top\n\nbottom", "top\nremote\nbottom").text,
+            "top\n<<<<<<< LOCAL\n\n=======\nremote\n>>>>>>> REMOTE\nbottom"
+        );
+    }
+
+    #[test]
+    fn resolving_all_reconstructs_each_side_with_or_without_a_final_newline() {
+        let samples = [
+            "",
+            "甲",
+            "甲🧪\n",
+            "\n",
+            "\n甲\n\n",
+            "one\nthree",
+            "one\n\nthree\n",
+        ];
+        for base in samples {
+            for local in samples {
+                for remote in samples {
+                    for (side, expected) in [(MergeSide::Local, local), (MergeSide::Remote, remote)]
+                    {
+                        let out = resolve_all(base, local, remote, side);
+                        assert_eq!(
+                            out.text, expected,
+                            "base={base:?} local={local:?} remote={remote:?} side={side:?}"
+                        );
+                        assert_eq!(out.unresolved, 0);
+                    }
+                }
+            }
+        }
     }
 }

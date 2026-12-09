@@ -1,206 +1,33 @@
 //! CodeComparison Tauri shell.
 //!
-//! The Rust side owns document text (see `doc.rs`); the webview mirrors it in
-//! CodeMirror and forwards edit deltas. M1 adds document handles, save/revert
-//! and re-diffing after edits. Folder/VC commands arrive in later milestones.
+//! The shared document service owns text; CodeMirror mirrors it and sends
+//! UTF-16 edit deltas through the existing IPC commands.
 
-mod doc;
+mod binary;
+mod folder;
+mod image_session;
 
-use std::io::Write;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Instant;
 
 use base64::Engine as _;
-use ccmp_archive::extract as extract_archive;
-use ccmp_fs::{FolderCounts, FolderScan, Node, ScanOptions};
-use doc::{AppState, DocMeta, DocView, EditResult, TextEdit};
-use serde::Serialize;
-use tauri::{Emitter, State};
-use tempfile::NamedTempFile;
-
-#[derive(Debug, Serialize)]
-pub struct ChunkView {
-    pub kind: &'static str,
-    pub base_start: u32,
-    pub base_end: u32,
-    pub target_start: u32,
-    pub target_end: u32,
-}
-
-#[derive(Debug, Serialize)]
-pub struct DiffResult {
-    pub chunks: Vec<ChunkView>,
-    pub added: u32,
-    pub removed: u32,
-    pub elapsed_ms: u64,
-}
-
-#[derive(Debug, Serialize)]
-pub struct PairView {
-    pub left: DocView,
-    pub right: DocView,
-    pub chunks: Vec<ChunkView>,
-    pub added: u32,
-    pub removed: u32,
-    pub elapsed_ms: u64,
-}
-
-#[derive(Debug, Serialize)]
-pub struct MergeChunkView {
-    pub kind: &'static str,
-    pub merged_start: u32,
-    pub merged_end: u32,
-    pub local_start: u32,
-    pub local_end: u32,
-    pub remote_start: u32,
-    pub remote_end: u32,
-}
-
-#[derive(Debug, Serialize)]
-pub struct TripleDiff {
-    pub chunks: Vec<MergeChunkView>,
-    pub elapsed_ms: u64,
-}
-
-#[derive(Debug, Serialize)]
-pub struct TripleView {
-    pub local: DocView,
-    pub merged: DocView,
-    pub remote: DocView,
-    pub chunks: Vec<MergeChunkView>,
-    pub elapsed_ms: u64,
-}
-
-#[derive(Debug, Serialize)]
-pub struct AutoMergeView {
-    pub doc: DocView,
-    pub unresolved: usize,
-    pub applied: usize,
-}
-
-/// Summary returned when a folder comparison is opened or refreshed.
-#[derive(Debug, Serialize)]
-pub struct FolderSummary {
-    pub roots: Vec<String>,
-    pub root: u32,
-    pub children: Vec<Node>,
-    pub counts: FolderCounts,
-    pub node_count: usize,
-    pub elapsed_ms: u64,
-    pub total_ms: u64,
-    pub readonly: bool,
-}
-
-struct FolderState {
-    roots: Vec<PathBuf>,
-    display_roots: Vec<PathBuf>,
-    options: ScanOptions,
-    scan: FolderScan,
-    readonly: bool,
-    _extracted: Vec<tempfile::TempDir>,
-}
-
-struct PreparedRoots {
-    scan_roots: Vec<PathBuf>,
-    display_roots: Vec<PathBuf>,
-    extracted: Vec<tempfile::TempDir>,
-    readonly: bool,
-}
-
-fn prepare_roots(paths: &[PathBuf]) -> Result<PreparedRoots, String> {
-    let mut scan_roots = Vec::with_capacity(paths.len());
-    let mut display_roots = Vec::with_capacity(paths.len());
-    let mut extracted = Vec::new();
-    let mut readonly = false;
-    for path in paths {
-        let raw = path.to_string_lossy().into_owned();
-        if ccmp_archive::is_archive(&raw) {
-            let dir = tempfile::Builder::new()
-                .prefix("ccmp-archive-")
-                .tempdir()
-                .map_err(|err| format!("cannot create archive temp dir: {err}"))?;
-            extract_archive(path, dir.path()).map_err(|err| err.to_string())?;
-            scan_roots.push(dir.path().to_path_buf());
-            display_roots.push(path.clone());
-            extracted.push(dir);
-            readonly = true;
-        } else if path.is_dir() {
-            scan_roots.push(path.clone());
-            display_roots.push(path.clone());
-        } else {
-            return Err(format!("not a folder or supported archive: {raw}"));
-        }
-    }
-    Ok(PreparedRoots {
-        scan_roots,
-        display_roots,
-        extracted,
-        readonly,
-    })
-}
-
-#[derive(Default)]
-struct FolderStore {
-    inner: Mutex<Option<FolderState>>,
-    generation: AtomicU64,
-}
-
-impl FolderStore {
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Option<FolderState>>, String> {
-        self.inner
-            .lock()
-            .map_err(|_| "folder store is poisoned".to_owned())
-    }
-}
-
-fn folder_summary(
-    scan: &FolderScan,
-    roots: &[PathBuf],
-    readonly: bool,
-    started: Instant,
-) -> FolderSummary {
-    let children = scan
-        .children(scan.root)
-        .iter()
-        .filter_map(|id| scan.node(*id).cloned())
-        .collect();
-    FolderSummary {
-        roots: roots
-            .iter()
-            .map(|root| root.to_string_lossy().into_owned())
-            .collect(),
-        root: scan.root,
-        children,
-        counts: scan.counts.clone(),
-        node_count: scan.len(),
-        elapsed_ms: scan.elapsed_ms,
-        total_ms: started.elapsed().as_millis() as u64,
-        readonly,
-    }
-}
-
-fn parse_folder_roots(paths: &[String]) -> Result<Vec<PathBuf>, String> {
-    if paths.len() < 2 || paths.len() > ccmp_fs::MAX_ROOTS {
-        return Err(format!(
-            "expected 2 to {} folders, got {}",
-            ccmp_fs::MAX_ROOTS,
-            paths.len()
-        ));
-    }
-    Ok(paths.iter().map(PathBuf::from).collect())
-}
-
-fn kind_name(kind: ccmp_core::ChangeKind) -> &'static str {
-    match kind {
-        ccmp_core::ChangeKind::Equal => "equal",
-        ccmp_core::ChangeKind::Insert => "insert",
-        ccmp_core::ChangeKind::Delete => "delete",
-        ccmp_core::ChangeKind::Replace => "replace",
-        ccmp_core::ChangeKind::Conflict => "conflict",
-    }
-}
+use binary::*;
+use ccmp_service::{
+    AppState, AutoMergeView, DocMeta, DocView, DocumentVersion, EditResult, EndingCopyInput,
+    EndingEditReceipt, FolderRevision, InputAccess, LoadTextOptions, MergeOperation, MergeSide,
+    PairOptions, SaveError, TextEdit, TextEditEndings, apply_merge, compare_pair, compare_text,
+    compare_triple,
+};
+pub use ccmp_service::{ChunkView, DiffResult, MergeChunkView, PairView, TripleDiff, TripleView};
+use ccmp_service::{
+    raster::{self, RasterSource},
+    repository::{RepositoryDocs, RepositoryFile, register_comparison},
+};
+use folder::*;
+use image_session::{ImageSessions, ImageSnapshot};
+use serde::{Deserialize, Serialize};
+use tauri::{Emitter, Manager, State};
 
 fn compute_diff(
     left: &str,
@@ -209,118 +36,155 @@ fn compute_diff(
     text_filters: &[String],
     sync_points: &[ccmp_core::SyncPoint],
 ) -> DiffResult {
-    let started = Instant::now();
-    let left_side = ccmp_core::DiffSide::new(left.to_owned());
-    let right_side = ccmp_core::DiffSide::new(right.to_owned());
-    let options = ccmp_core::DiffOptions {
-        ignore_blank_lines,
-        text_filters: text_filters.to_vec(),
-    };
-    let diff = if sync_points.is_empty() {
-        ccmp_core::diff_pair_with(
-            &left_side,
-            &right_side,
-            ccmp_core::Algorithm::Histogram,
-            &options,
-        )
-    } else {
-        ccmp_core::diff_pair_sync(
-            &left_side,
-            &right_side,
+    compare_text(
+        left,
+        right,
+        PairOptions {
+            ignore_blank_lines,
+            text_filters,
             sync_points,
-            ccmp_core::Algorithm::Histogram,
-            &options,
-        )
-    };
-    let chunks = diff
-        .changes()
-        .map(|chunk| ChunkView {
-            kind: kind_name(chunk.kind),
-            base_start: chunk.base.start,
-            base_end: chunk.base.end,
-            target_start: chunk.target.start,
-            target_end: chunk.target.end,
-        })
-        .collect();
-    DiffResult {
-        chunks,
-        added: diff.added,
-        removed: diff.removed,
-        elapsed_ms: started.elapsed().as_millis() as u64,
-    }
-}
-
-fn compute_triple(local: &str, merged: &str, remote: &str) -> TripleDiff {
-    let started = Instant::now();
-    let local_side = ccmp_core::DiffSide::new(local.to_owned());
-    let merged_side = ccmp_core::DiffSide::new(merged.to_owned());
-    let remote_side = ccmp_core::DiffSide::new(remote.to_owned());
-    let local_diff =
-        ccmp_core::diff_pair(&merged_side, &local_side, ccmp_core::Algorithm::Histogram);
-    let remote_diff =
-        ccmp_core::diff_pair(&merged_side, &remote_side, ccmp_core::Algorithm::Histogram);
-    let chunks = ccmp_core::merge::combine(
-        &local_diff,
-        &remote_diff,
-        merged_side.line_count(),
-        local_side.line_count(),
-        remote_side.line_count(),
+            compare_eol: false,
+        },
     )
-    .into_iter()
-    .map(|chunk| MergeChunkView {
-        kind: kind_name(chunk.kind),
-        merged_start: chunk.merged.start,
-        merged_end: chunk.merged.end,
-        local_start: chunk.local.start,
-        local_end: chunk.local.end,
-        remote_start: chunk.remote.start,
-        remote_end: chunk.remote.end,
-    })
-    .collect();
-    TripleDiff {
-        chunks,
-        elapsed_ms: started.elapsed().as_millis() as u64,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct TextFormat {
+    protected: bool,
+    folder_session_id: Option<u64>,
+    folder_scan_revision: Option<u64>,
+    source_doc_ids: Option<Vec<Option<u64>>>,
+    binary_session_id: Option<u64>,
+    encodings: Vec<Option<String>>,
+    force_text: bool,
+    compare_eol: bool,
+}
+
+impl TextFormat {
+    fn load_options<'a>(&'a self, access: &'a [InputAccess]) -> LoadTextOptions<'a> {
+        LoadTextOptions {
+            encodings: &self.encodings,
+            access,
+            force_text: self.force_text,
+            protected: self.protected,
+        }
     }
 }
 
-fn register_file(state: &AppState, path: &str) -> Result<DocView, String> {
-    let loaded = ccmp_io::load_file(path).map_err(|err| err.to_string())?;
-    if loaded.is_binary {
-        return Err(format!("{path} looks like a binary file"));
+fn folder_revision(
+    session_id: Option<u64>,
+    scan_revision: Option<u64>,
+) -> Result<Option<FolderRevision>, String> {
+    scan_revision
+        .map(|scan_revision| {
+            let session_id = session_id.ok_or("folder scan revision requires a session")?;
+            Ok(FolderRevision {
+                session_id,
+                scan_revision,
+            })
+        })
+        .transpose()
+}
+
+fn input_access<const N: usize>(
+    state: &AppState,
+    folders: &FolderStore,
+    paths: [&Path; N],
+    ids: Option<&[Option<u64>]>,
+    folder_session: Option<u64>,
+    scan_revision: Option<u64>,
+    protected: bool,
+) -> Result<[InputAccess; N], String> {
+    if ids.is_some_and(|ids| ids.len() != N) {
+        return Err("source document count does not match the comparison".into());
     }
-    let id = state.insert(PathBuf::from(path), loaded)?;
-    state.view(id)
+    let mut scoped = match folder_revision(folder_session, scan_revision)? {
+        Some(at) => {
+            let unbound = paths
+                .into_iter()
+                .enumerate()
+                .filter_map(|(i, path)| ids.and_then(|ids| ids[i]).is_none().then_some(path));
+            Some(folders.inputs_at(at, unbound)?.into_iter())
+        }
+        None => None,
+    };
+    let folder_readonly =
+        scoped.is_none() && ids.is_none() && folders.inputs_readonly(folder_session)?;
+    let mut access = std::array::from_fn(|_| InputAccess::default());
+    for (i, path) in paths.into_iter().enumerate() {
+        let Some(id) = ids.and_then(|ids| ids[i]) else {
+            access[i] = match &mut scoped {
+                Some(inputs) => inputs.next().ok_or("folder input count changed")?,
+                None => InputAccess {
+                    protected: folder_readonly,
+                    lease: folders.lease_for_file(path)?,
+                    ..Default::default()
+                },
+            };
+            access[i].protected |= protected;
+            continue;
+        };
+        access[i] = state.with_doc(id, |doc| {
+            if doc.origin.is_none() || doc.path != path {
+                return Err("source document has changed since the comparison was opened".into());
+            }
+            let mut access = InputAccess::from_document(doc);
+            access.protected |= protected;
+            Ok(access)
+        })?;
+    }
+    Ok(access)
 }
 
 /// Load two paths, register both documents and return their initial diff.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // Tauri state and existing IPC fields.
 async fn open_pair(
     state: State<'_, Arc<AppState>>,
+    folders: State<'_, Arc<FolderStore>>,
+    binaries: State<'_, BinaryStore>,
     left: String,
     right: String,
     ignore_blank_lines: Option<bool>,
     text_filters: Option<Vec<String>>,
     sync_points: Option<Vec<ccmp_core::SyncPoint>>,
+    format: Option<TextFormat>,
 ) -> Result<PairView, String> {
     let state = Arc::clone(&state);
+    let format = format.unwrap_or_default();
+    let paths = [Path::new(&left), Path::new(&right)];
+    let binary_access = format
+        .binary_session_id
+        .map(|id| binaries.access_for(id, paths))
+        .transpose()?;
+    let folders = Arc::clone(&folders);
     tauri::async_runtime::spawn_blocking(move || {
-        let left_doc = register_file(&state, &left)?;
-        let right_doc = register_file(&state, &right)?;
-        let diff = compute_diff(
-            &left_doc.text,
-            &right_doc.text,
-            ignore_blank_lines.unwrap_or(false),
-            text_filters.as_deref().unwrap_or(&[]),
-            sync_points.as_deref().unwrap_or(&[]),
-        );
-        Ok(PairView {
-            left: left_doc,
-            right: right_doc,
-            chunks: diff.chunks,
-            added: diff.added,
-            removed: diff.removed,
-            elapsed_ms: diff.elapsed_ms,
-        })
+        let paths = [Path::new(&left), Path::new(&right)];
+        let access = match binary_access {
+            Some(access) => access,
+            None => input_access(
+                &state,
+                &folders,
+                paths,
+                format.source_doc_ids.as_deref(),
+                format.folder_session_id,
+                format.folder_scan_revision,
+                format.protected,
+            )?,
+        };
+        ccmp_service::open_pair(
+            &state,
+            paths,
+            format.load_options(&access),
+            PairOptions {
+                ignore_blank_lines: ignore_blank_lines.unwrap_or(false),
+                text_filters: text_filters.as_deref().unwrap_or(&[]),
+                sync_points: sync_points.as_deref().unwrap_or(&[]),
+                compare_eol: format.compare_eol,
+            },
+            None,
+        )
     })
     .await
     .map_err(|err| format!("diff task failed: {err}"))?
@@ -328,6 +192,7 @@ async fn open_pair(
 
 /// Recompute the diff for two already-open documents.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn diff_docs(
     state: State<'_, Arc<AppState>>,
     left_id: u64,
@@ -335,17 +200,22 @@ async fn diff_docs(
     ignore_blank_lines: Option<bool>,
     text_filters: Option<Vec<String>>,
     sync_points: Option<Vec<ccmp_core::SyncPoint>>,
+    versions: Option<[u64; 2]>,
+    compare_eol: Option<bool>,
 ) -> Result<DiffResult, String> {
     let state = Arc::clone(&state);
     tauri::async_runtime::spawn_blocking(move || {
-        let (left, right) = state.texts_of(left_id, right_id)?;
-        Ok(compute_diff(
-            &left,
-            &right,
-            ignore_blank_lines.unwrap_or(false),
-            text_filters.as_deref().unwrap_or(&[]),
-            sync_points.as_deref().unwrap_or(&[]),
-        ))
+        compare_pair(
+            &state,
+            [left_id, right_id],
+            versions,
+            PairOptions {
+                ignore_blank_lines: ignore_blank_lines.unwrap_or(false),
+                text_filters: text_filters.as_deref().unwrap_or(&[]),
+                sync_points: sync_points.as_deref().unwrap_or(&[]),
+                compare_eol: compare_eol.unwrap_or(false),
+            },
+        )
     })
     .await
     .map_err(|err| format!("diff task failed: {err}"))?
@@ -355,23 +225,32 @@ async fn diff_docs(
 #[tauri::command]
 async fn open_triple(
     state: State<'_, Arc<AppState>>,
+    folders: State<'_, Arc<FolderStore>>,
     local: String,
     merged: String,
     remote: String,
+    format: Option<TextFormat>,
 ) -> Result<TripleView, String> {
     let state = Arc::clone(&state);
+    let format = format.unwrap_or_default();
+    let folders = Arc::clone(&folders);
     tauri::async_runtime::spawn_blocking(move || {
-        let local_doc = register_file(&state, &local)?;
-        let merged_doc = register_file(&state, &merged)?;
-        let remote_doc = register_file(&state, &remote)?;
-        let triple = compute_triple(&local_doc.text, &merged_doc.text, &remote_doc.text);
-        Ok(TripleView {
-            local: local_doc,
-            merged: merged_doc,
-            remote: remote_doc,
-            chunks: triple.chunks,
-            elapsed_ms: triple.elapsed_ms,
-        })
+        let access = input_access(
+            &state,
+            &folders,
+            [Path::new(&local), Path::new(&merged), Path::new(&remote)],
+            format.source_doc_ids.as_deref(),
+            format.folder_session_id,
+            format.folder_scan_revision,
+            format.protected,
+        )?;
+        ccmp_service::open_triple(
+            &state,
+            [Path::new(&local), Path::new(&merged), Path::new(&remote)],
+            format.load_options(&access),
+            format.compare_eol,
+            None,
+        )
     })
     .await
     .map_err(|err| format!("diff task failed: {err}"))?
@@ -384,11 +263,17 @@ async fn diff_triple(
     local_id: u64,
     merged_id: u64,
     remote_id: u64,
+    versions: Option<[u64; 3]>,
+    compare_eol: Option<bool>,
 ) -> Result<TripleDiff, String> {
     let state = Arc::clone(&state);
     tauri::async_runtime::spawn_blocking(move || {
-        let (local, merged, remote) = state.texts_of3(local_id, merged_id, remote_id)?;
-        Ok(compute_triple(&local, &merged, &remote))
+        compare_triple(
+            &state,
+            [local_id, merged_id, remote_id],
+            versions,
+            compare_eol.unwrap_or(false),
+        )
     })
     .await
     .map_err(|err| format!("diff task failed: {err}"))?
@@ -413,18 +298,13 @@ async fn format_patch(
 ) -> Result<String, String> {
     let state = Arc::clone(&state);
     tauri::async_runtime::spawn_blocking(move || {
-        let (left, right) = state.texts_of(left_id, right_id)?;
-        let (from, to, from_label, to_label) = if reverse {
-            (right, left, right_label, left_label)
-        } else {
-            (left, right, left_label, right_label)
-        };
-        let diff = similar::TextDiff::from_lines(&from, &to);
-        Ok::<String, String>(
-            diff.unified_diff()
-                .context_radius(context.unwrap_or(3))
-                .header(&from_label, &to_label)
-                .to_string(),
+        ccmp_service::text_tools::unified_patch(
+            &state,
+            [left_id, right_id],
+            None,
+            [&left_label, &right_label],
+            reverse,
+            context.unwrap_or(3),
         )
     })
     .await
@@ -433,9 +313,17 @@ async fn format_patch(
 
 /// Write a generated patch (or any text) to a user-chosen path.
 #[tauri::command]
-fn write_text_file(path: String, contents: String) -> Result<(), String> {
-    std::fs::write(&path, contents.as_bytes())
-        .map_err(|error| format!("cannot write {path}: {error}"))
+async fn write_text_file(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    contents: String,
+) -> Result<(), String> {
+    let state = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || {
+        state.write_export(Path::new(&path), contents.as_bytes())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Auto-merge LOCAL and REMOTE changes into the middle document.
@@ -445,20 +333,18 @@ async fn auto_merge(
     local_id: u64,
     merged_id: u64,
     remote_id: u64,
+    versions: Option<[u64; 3]>,
+    compare_eol: Option<bool>,
 ) -> Result<AutoMergeView, String> {
     let state = Arc::clone(&state);
     tauri::async_runtime::spawn_blocking(move || {
-        let (local, merged, remote) = state.texts_of3(local_id, merged_id, remote_id)?;
-        let out = ccmp_core::merge::auto_merge(&merged, &local, &remote);
-        let doc = state.with_doc(merged_id, |doc| {
-            doc.replace_text(&out.text)?;
-            Ok(doc.view())
-        })?;
-        Ok(AutoMergeView {
-            doc,
-            unresolved: out.unresolved,
-            applied: out.applied,
-        })
+        apply_merge(
+            &state,
+            [local_id, merged_id, remote_id],
+            versions,
+            MergeOperation::Auto,
+            compare_eol.unwrap_or(false),
+        )
     })
     .await
     .map_err(|err| format!("auto-merge task failed: {err}"))?
@@ -466,6 +352,10 @@ async fn auto_merge(
 
 /// Apply pending changes from one side into the middle document.
 #[tauri::command]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Keep the named Tauri command arguments compatible with existing clients"
+)]
 async fn merge_all(
     state: State<'_, Arc<AppState>>,
     local_id: u64,
@@ -473,29 +363,28 @@ async fn merge_all(
     remote_id: u64,
     side: String,
     resolve: bool,
+    versions: Option<[u64; 3]>,
+    compare_eol: Option<bool>,
 ) -> Result<AutoMergeView, String> {
     let side = match side.as_str() {
-        "local" => ccmp_core::merge::MergeSide::Local,
-        "remote" => ccmp_core::merge::MergeSide::Remote,
+        "local" => MergeSide::Local,
+        "remote" => MergeSide::Remote,
         other => return Err(format!("unknown merge side: {other}")),
     };
     let state = Arc::clone(&state);
     tauri::async_runtime::spawn_blocking(move || {
-        let (local, merged, remote) = state.texts_of3(local_id, merged_id, remote_id)?;
-        let out = if resolve {
-            ccmp_core::merge::resolve_all(&merged, &local, &remote, side)
+        let operation = if resolve {
+            MergeOperation::Resolve(side)
         } else {
-            ccmp_core::merge::pull_all(&merged, &local, &remote, side)
+            MergeOperation::Pull(side)
         };
-        let doc = state.with_doc(merged_id, |doc| {
-            doc.replace_text(&out.text)?;
-            Ok(doc.view())
-        })?;
-        Ok(AutoMergeView {
-            doc,
-            unresolved: out.unresolved,
-            applied: out.applied,
-        })
+        apply_merge(
+            &state,
+            [local_id, merged_id, remote_id],
+            versions,
+            operation,
+            compare_eol.unwrap_or(false),
+        )
     })
     .await
     .map_err(|err| format!("merge task failed: {err}"))?
@@ -508,8 +397,23 @@ fn apply_edits(
     doc_id: u64,
     base_version: u64,
     edits: Vec<TextEdit>,
+    ending_history: Option<TextEditEndings>,
 ) -> Result<EditResult, String> {
-    state.with_doc(doc_id, |doc| doc.apply_edits(base_version, &edits))
+    state.with_doc(doc_id, |doc| {
+        doc.apply_text_edits(base_version, &edits, ending_history)
+    })
+}
+
+#[tauri::command]
+async fn prepare_ending_copy(
+    state: State<'_, Arc<AppState>>,
+    source: EndingCopyInput,
+    target: EndingCopyInput,
+) -> Result<Option<EndingEditReceipt>, String> {
+    let state = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || state.prepare_ending_copy(source, target))
+        .await
+        .map_err(|err| format!("line ending copy task failed: {err}"))?
 }
 
 #[tauri::command]
@@ -518,11 +422,37 @@ fn doc_meta(state: State<'_, Arc<AppState>>, doc_id: u64) -> Result<DocMeta, Str
 }
 
 #[tauri::command]
-async fn save_doc(state: State<'_, Arc<AppState>>, doc_id: u64) -> Result<DocMeta, String> {
+fn recover_editor(
+    state: State<'_, Arc<AppState>>,
+    doc_id: u64,
+    text: String,
+) -> Result<DocMeta, String> {
+    if text.len() as u64 > ccmp_io::DEFAULT_MAX_BYTES {
+        return Err("editor buffer exceeds the document limit".into());
+    }
+    state.with_doc(doc_id, |doc| {
+        doc.replace_text(&text)?;
+        Ok(doc.meta())
+    })
+}
+
+#[tauri::command]
+fn set_doc_endings(
+    state: State<'_, Arc<AppState>>,
+    doc_id: u64,
+    version: u64,
+    eol: String,
+) -> Result<DocMeta, String> {
+    let eol = ccmp_io::Eol::from_label(&eol).ok_or("unknown line ending style")?;
+    state.with_doc(doc_id, |doc| doc.set_endings(eol, version))
+}
+
+#[tauri::command]
+async fn save_doc(state: State<'_, Arc<AppState>>, doc_id: u64) -> Result<DocMeta, SaveError> {
     let state = Arc::clone(&state);
-    tauri::async_runtime::spawn_blocking(move || state.with_doc(doc_id, |doc| doc.save()))
+    tauri::async_runtime::spawn_blocking(move || state.save(doc_id, None, false))
         .await
-        .map_err(|err| format!("save task failed: {err}"))?
+        .map_err(SaveError::io)?
 }
 
 #[tauri::command]
@@ -530,19 +460,41 @@ async fn save_doc_as(
     state: State<'_, Arc<AppState>>,
     doc_id: u64,
     path: String,
-) -> Result<DocMeta, String> {
+    utf8: Option<bool>,
+    version: Option<u64>,
+) -> Result<DocMeta, SaveError> {
     let state = Arc::clone(&state);
     tauri::async_runtime::spawn_blocking(move || {
-        state.with_doc(doc_id, |doc| doc.save_to(std::path::Path::new(&path)))
+        state.save_version(
+            doc_id,
+            version,
+            Some(PathBuf::from(path)),
+            utf8.unwrap_or(false),
+        )
     })
     .await
-    .map_err(|err| format!("save task failed: {err}"))?
+    .map_err(SaveError::io)?
+}
+
+#[tauri::command]
+async fn save_editor_copy(
+    state: State<'_, Arc<AppState>>,
+    doc_id: u64,
+    path: String,
+    text: String,
+) -> Result<DocMeta, SaveError> {
+    let state = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || {
+        state.save_recovered_copy(doc_id, PathBuf::from(path), &text)
+    })
+    .await
+    .map_err(SaveError::io)?
 }
 
 #[tauri::command]
 async fn revert_doc(state: State<'_, Arc<AppState>>, doc_id: u64) -> Result<DocView, String> {
     let state = Arc::clone(&state);
-    tauri::async_runtime::spawn_blocking(move || state.with_doc(doc_id, |doc| doc.reload()))
+    tauri::async_runtime::spawn_blocking(move || state.reload(doc_id))
         .await
         .map_err(|err| format!("revert task failed: {err}"))?
 }
@@ -553,15 +505,13 @@ fn set_doc_readonly(
     doc_id: u64,
     readonly: bool,
 ) -> Result<DocMeta, String> {
-    state.with_doc(doc_id, |doc| {
-        doc.readonly = readonly;
-        Ok(doc.meta())
-    })
+    state.set_readonly(doc_id, readonly)
 }
 
 #[tauri::command]
 fn close_doc(state: State<'_, Arc<AppState>>, doc_id: u64) {
-    state.remove(doc_id);
+    let detached = state.detach_document(doc_id);
+    drop(tauri::async_runtime::spawn_blocking(move || drop(detached)));
 }
 
 /// Exchange two documents (the two sides of a comparison).
@@ -576,9 +526,8 @@ async fn swap_docs(
 ) -> Result<PairView, String> {
     let state = Arc::clone(&state);
     tauri::async_runtime::spawn_blocking(move || {
-        state.swap(left_id, right_id)?;
-        let left = state.view(left_id)?;
-        let right = state.view(right_id)?;
+        let left = state.view(right_id)?;
+        let right = state.view(left_id)?;
         let diff = compute_diff(
             &left.text,
             &right.text,
@@ -599,265 +548,56 @@ async fn swap_docs(
     .map_err(|err| format!("swap task failed: {err}"))?
 }
 
-/// Move a document's backing file to the platform trash and forget the doc.
+/// Capture the backing file identity before asking the user to confirm.
 #[tauri::command]
-async fn delete_doc(state: State<'_, Arc<AppState>>, doc_id: u64) -> Result<(), String> {
-    let path = state.path_of(doc_id)?;
+async fn preview_doc_trash(
+    state: State<'_, Arc<AppState>>,
+    doc_id: u64,
+    expected_version: u64,
+    expected_path: String,
+) -> Result<u64, String> {
     let state = Arc::clone(&state);
     tauri::async_runtime::spawn_blocking(move || {
-        ccmp_fs::trash_path(&path).map_err(|err| err.to_string())
+        state.preview_trash(
+            DocumentVersion {
+                id: doc_id,
+                version: expected_version,
+            },
+            Path::new(&expected_path),
+        )
     })
     .await
-    .map_err(|err| format!("trash task failed: {err}"))??;
-    state.remove(doc_id);
-    Ok(())
+    .map_err(|err| format!("trash preview task failed: {err}"))?
+}
+
+/// Move the confirmed backing file to the trash and retain the editor buffer.
+#[tauri::command]
+async fn delete_doc(
+    state: State<'_, Arc<AppState>>,
+    doc_id: u64,
+    expected_version: u64,
+    expected_path: String,
+    confirmation_id: u64,
+) -> Result<DocMeta, String> {
+    let state = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || {
+        state.trash_version(
+            DocumentVersion {
+                id: doc_id,
+                version: expected_version,
+            },
+            Path::new(&expected_path),
+            confirmation_id,
+        )
+    })
+    .await
+    .map_err(|err| format!("trash task failed: {err}"))?
 }
 
 /// Open a file or reveal it in the platform file manager.
 #[tauri::command]
 fn open_path(path: String, reveal: bool) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        let mut command = std::process::Command::new("explorer");
-        if reveal {
-            command.arg(format!("/select,{path}"));
-        } else {
-            command.arg(&path);
-        }
-        command
-            .spawn()
-            .map(|_| ())
-            .map_err(|err| format!("cannot launch explorer: {err}"))
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let target = if reveal {
-            std::path::Path::new(&path)
-                .parent()
-                .map(std::path::Path::to_path_buf)
-                .unwrap_or_else(|| PathBuf::from(&path))
-        } else {
-            PathBuf::from(&path)
-        };
-        let mut command = std::process::Command::new("open");
-        if reveal {
-            command.arg("-R").arg(&path);
-        } else {
-            command.arg(target);
-        }
-        command
-            .spawn()
-            .map(|_| ())
-            .map_err(|err| format!("cannot launch open: {err}"))
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let target = if reveal {
-            std::path::Path::new(&path)
-                .parent()
-                .map(std::path::Path::to_path_buf)
-                .unwrap_or_else(|| PathBuf::from(&path))
-        } else {
-            PathBuf::from(&path)
-        };
-        std::process::Command::new("xdg-open")
-            .arg(target)
-            .spawn()
-            .map(|_| ())
-            .map_err(|err| format!("cannot launch xdg-open: {err}"))
-    }
-}
-
-/// Scan two or three folders and return the root rows.
-#[tauri::command]
-async fn folder_open(
-    store: State<'_, FolderStore>,
-    paths: Vec<String>,
-    options: Option<ScanOptions>,
-) -> Result<FolderSummary, String> {
-    let started = Instant::now();
-    let roots = parse_folder_roots(&paths)?;
-    let options = options.unwrap_or_default();
-    let scan_options = options.clone();
-    let (prepared, scan) = tauri::async_runtime::spawn_blocking(move || {
-        let prepared = prepare_roots(&roots)?;
-        let scan =
-            ccmp_fs::scan(&prepared.scan_roots, &scan_options).map_err(|err| err.to_string())?;
-        Ok::<_, String>((prepared, scan))
-    })
-    .await
-    .map_err(|err| format!("folder scan task failed: {err}"))??;
-
-    let summary = folder_summary(&scan, &prepared.display_roots, prepared.readonly, started);
-    *store.lock()? = Some(FolderState {
-        roots: prepared.scan_roots,
-        display_roots: prepared.display_roots,
-        options,
-        scan,
-        readonly: prepared.readonly,
-        _extracted: prepared.extracted,
-    });
-    store.generation.fetch_add(1, Ordering::Relaxed);
-    Ok(summary)
-}
-
-/// Rescan the current folder comparison.
-#[tauri::command]
-async fn folder_refresh(store: State<'_, FolderStore>) -> Result<FolderSummary, String> {
-    let started = Instant::now();
-    let (roots, options) = {
-        let guard = store.lock()?;
-        let state = guard
-            .as_ref()
-            .ok_or_else(|| "no folder comparison is open".to_owned())?;
-        (state.roots.clone(), state.options.clone())
-    };
-    let scan_roots = roots.clone();
-    let scan_options = options.clone();
-    let scan =
-        tauri::async_runtime::spawn_blocking(move || ccmp_fs::scan(&scan_roots, &scan_options))
-            .await
-            .map_err(|err| format!("folder scan task failed: {err}"))?
-            .map_err(|err| err.to_string())?;
-
-    let mut guard = store.lock()?;
-    let state = guard
-        .as_mut()
-        .ok_or_else(|| "no folder comparison is open".to_owned())?;
-    state.scan = scan;
-    let summary = folder_summary(&state.scan, &state.display_roots, state.readonly, started);
-    store.generation.fetch_add(1, Ordering::Relaxed);
-    Ok(summary)
-}
-
-/// Immediate children of a folder row, loaded lazily when it is expanded.
-#[tauri::command]
-fn folder_children(store: State<'_, FolderStore>, parent: u32) -> Result<Vec<Node>, String> {
-    let guard = store.lock()?;
-    let state = guard
-        .as_ref()
-        .ok_or_else(|| "no folder comparison is open".to_owned())?;
-    let node = state
-        .scan
-        .node(parent)
-        .ok_or_else(|| format!("unknown folder node {parent}"))?;
-    Ok(node
-        .children
-        .iter()
-        .filter_map(|id| state.scan.node(*id).cloned())
-        .collect())
-}
-
-/// All file rows in pre-order, used by the flattened folder view.
-#[tauri::command]
-fn folder_flat(store: State<'_, FolderStore>) -> Result<Vec<Node>, String> {
-    let guard = store.lock()?;
-    let state = guard
-        .as_ref()
-        .ok_or_else(|| "no folder comparison is open".to_owned())?;
-    Ok(state
-        .scan
-        .nodes
-        .iter()
-        .filter(|node| !node.is_dir)
-        .cloned()
-        .collect())
-}
-
-/// Absolute path of a row on one side, used to open a file comparison.
-#[tauri::command]
-fn folder_path(store: State<'_, FolderStore>, node_id: u32, side: usize) -> Result<String, String> {
-    let guard = store.lock()?;
-    let state = guard
-        .as_ref()
-        .ok_or_else(|| "no folder comparison is open".to_owned())?;
-    let node = state
-        .scan
-        .node(node_id)
-        .ok_or_else(|| format!("unknown folder node {node_id}"))?;
-    let root = state
-        .roots
-        .get(side)
-        .ok_or_else(|| format!("no folder for side {side}"))?;
-    if node.entries[side].is_none() {
-        return Err(format!("{} is missing on side {side}", node.path));
-    }
-    Ok(root.join(&node.path).to_string_lossy().into_owned())
-}
-
-/// Copy a folder row from one side to another, then rescan.
-#[tauri::command]
-async fn folder_copy(
-    store: State<'_, FolderStore>,
-    node_id: u32,
-    from_side: usize,
-    to_side: usize,
-) -> Result<FolderSummary, String> {
-    let (from, to) = {
-        let guard = store.lock()?;
-        let state = guard
-            .as_ref()
-            .ok_or_else(|| "no folder comparison is open".to_owned())?;
-        if state.readonly {
-            return Err("archive comparisons are read-only".to_owned());
-        }
-        let node = state
-            .scan
-            .node(node_id)
-            .ok_or_else(|| format!("unknown folder node {node_id}"))?;
-        let source_root = state
-            .roots
-            .get(from_side)
-            .ok_or_else(|| format!("no folder for side {from_side}"))?;
-        let target_root = state
-            .roots
-            .get(to_side)
-            .ok_or_else(|| format!("no folder for side {to_side}"))?;
-        if node.entries[from_side].is_none() {
-            return Err(format!("{} is missing on side {from_side}", node.path));
-        }
-        (source_root.join(&node.path), target_root.join(&node.path))
-    };
-    tauri::async_runtime::spawn_blocking(move || ccmp_fs::copy_path(&from, &to))
-        .await
-        .map_err(|err| format!("folder copy task failed: {err}"))?
-        .map_err(|err| err.to_string())?;
-    folder_refresh(store).await
-}
-
-/// Move a folder row to the platform trash, then rescan.
-#[tauri::command]
-async fn folder_delete(
-    store: State<'_, FolderStore>,
-    node_id: u32,
-    side: usize,
-) -> Result<FolderSummary, String> {
-    let path = {
-        let guard = store.lock()?;
-        let state = guard
-            .as_ref()
-            .ok_or_else(|| "no folder comparison is open".to_owned())?;
-        if state.readonly {
-            return Err("archive comparisons are read-only".to_owned());
-        }
-        let node = state
-            .scan
-            .node(node_id)
-            .ok_or_else(|| format!("unknown folder node {node_id}"))?;
-        let root = state
-            .roots
-            .get(side)
-            .ok_or_else(|| format!("no folder for side {side}"))?;
-        if node.entries[side].is_none() {
-            return Err(format!("{} is missing on side {side}", node.path));
-        }
-        root.join(&node.path)
-    };
-    tauri::async_runtime::spawn_blocking(move || ccmp_fs::trash_path(&path))
-        .await
-        .map_err(|err| format!("folder delete task failed: {err}"))?
-        .map_err(|err| err.to_string())?;
-    folder_refresh(store).await
+    ccmp_service::system::open_path(Path::new(&path), reveal)
 }
 
 /// Read repository status for a path.
@@ -870,18 +610,25 @@ async fn vc_status(path: String) -> Result<ccmp_vc::VcStatus, String> {
     .map_err(|err| format!("status task failed: {err}"))?
 }
 
-/// Run a staging/discarding action against repository-relative paths.
+/// Run a version-control action against repository-relative paths.
 #[tauri::command]
-async fn vc_action(root: String, action: String, paths: Vec<String>) -> Result<(), String> {
+async fn vc_action(
+    root: String,
+    action: String,
+    paths: Vec<String>,
+    rename_from: Option<String>,
+) -> Result<(), String> {
     let action = match action.as_str() {
         "add" => ccmp_vc::VcAction::Add,
         "unstage" => ccmp_vc::VcAction::Unstage,
         "discard" => ccmp_vc::VcAction::Discard,
         "remove" => ccmp_vc::VcAction::Remove,
+        "resolve" => ccmp_vc::VcAction::Resolve,
         other => return Err(format!("unknown VC action {other}")),
     };
     tauri::async_runtime::spawn_blocking(move || {
-        ccmp_vc::action(std::path::Path::new(&root), action, &paths).map_err(|err| err.to_string())
+        ccmp_vc::action_for_selection(Path::new(&root), action, &paths, rename_from.as_deref())
+            .map_err(|err| err.to_string())
     })
     .await
     .map_err(|err| format!("vc action task failed: {err}"))?
@@ -923,319 +670,116 @@ pub struct VcCompare {
     pub triple: Option<TripleView>,
 }
 
-fn register_temp(state: &AppState, bytes: &[u8]) -> Result<DocView, String> {
-    let mut file = NamedTempFile::new().map_err(|err| err.to_string())?;
-    file.write_all(bytes).map_err(|err| err.to_string())?;
-    file.flush().map_err(|err| err.to_string())?;
-    register_file(state, file.path().to_string_lossy().as_ref())
-}
-
-/// Register a generated document that must never be written back.
-fn register_temp_readonly(state: &AppState, bytes: &[u8]) -> Result<DocView, String> {
-    let created = register_temp(state, bytes)?;
-    state.with_doc(created.meta.doc_id, |doc| {
-        doc.readonly = true;
-        Ok(())
-    })?;
-    state.view(created.meta.doc_id)
-}
-
 /// Open a file against its repository version (or both conflict stages).
 #[tauri::command]
 async fn vc_compare(
     state: State<'_, Arc<AppState>>,
     root: String,
     path: String,
+    previous_path: Option<String>,
     conflicted: bool,
     untracked: bool,
 ) -> Result<VcCompare, String> {
     let state = Arc::clone(&state);
     tauri::async_runtime::spawn_blocking(move || {
-        let root_path = PathBuf::from(&root);
-        let working_path = root_path.join(&path);
-        let working = if working_path.exists() {
-            register_file(&state, working_path.to_string_lossy().as_ref())?
-        } else {
-            register_temp_readonly(&state, b"")?
-        };
-        if conflicted {
-            let (ours, theirs) =
-                ccmp_vc::conflict_stages(&root_path, &path).map_err(|err| err.to_string())?;
-            let ours_doc = register_temp_readonly(&state, &ours)?;
-            let theirs_doc = register_temp_readonly(&state, &theirs)?;
-            let triple = compute_triple(&ours_doc.text, &working.text, &theirs_doc.text);
-            Ok(VcCompare {
-                kind: "triple",
-                pair: None,
-                triple: Some(TripleView {
-                    local: ours_doc,
-                    merged: working,
-                    remote: theirs_doc,
-                    chunks: triple.chunks,
-                    elapsed_ms: triple.elapsed_ms,
-                }),
-            })
-        } else {
-            let bytes = if untracked {
-                Vec::new()
-            } else {
-                ccmp_vc::show_head(&root_path, &path)
-                    .map(|(bytes, _)| bytes)
-                    .map_err(|err| err.to_string())?
-            };
-            let repo = register_temp_readonly(&state, &bytes)?;
-            let diff = compute_diff(&repo.text, &working.text, false, &[], &[]);
-            Ok(VcCompare {
-                kind: "pair",
-                pair: Some(PairView {
-                    left: repo,
-                    right: working,
-                    chunks: diff.chunks,
-                    added: diff.added,
-                    removed: diff.removed,
-                    elapsed_ms: diff.elapsed_ms,
-                }),
-                triple: None,
-            })
+        match register_comparison(
+            &state,
+            RepositoryFile {
+                root: Path::new(&root),
+                path: &path,
+                previous: previous_path.as_deref(),
+                conflicted,
+                untracked,
+            },
+        )? {
+            RepositoryDocs::Merge([local, merged, remote]) => {
+                let ids = [&local, &merged, &remote].map(|doc| doc.meta.doc_id);
+                let result = compare_triple(&state, ids, None, false);
+                if result.is_err() {
+                    for id in ids {
+                        state.remove(id);
+                    }
+                }
+                let diff = result?;
+                Ok(VcCompare {
+                    kind: "triple",
+                    pair: None,
+                    triple: Some(TripleView {
+                        local,
+                        merged,
+                        remote,
+                        chunks: diff.chunks,
+                        elapsed_ms: diff.elapsed_ms,
+                    }),
+                })
+            }
+            RepositoryDocs::Pair([left, right]) => {
+                let ids = [&left, &right].map(|doc| doc.meta.doc_id);
+                let result = compare_pair(&state, ids, None, PairOptions::default());
+                if result.is_err() {
+                    for id in ids {
+                        state.remove(id);
+                    }
+                }
+                let diff = result?;
+                Ok(VcCompare {
+                    kind: "pair",
+                    triple: None,
+                    pair: Some(PairView {
+                        left,
+                        right,
+                        chunks: diff.chunks,
+                        added: diff.added,
+                        removed: diff.removed,
+                        elapsed_ms: diff.elapsed_ms,
+                    }),
+                })
+            }
         }
     })
     .await
     .map_err(|err| format!("vc compare task failed: {err}"))?
 }
 
-/// One comparison requested on the command line.
-#[derive(Clone, Debug, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LaunchComparison {
-    /// Paths to compare (one to three).
-    pub paths: Vec<String>,
-    /// Optional `-L` labels, positionally matching `paths`.
-    pub labels: Vec<String>,
-    /// Merge output path from `-o`/`--output`.
-    pub output: Option<String>,
-    /// Apply the auto-merge heuristic after opening.
-    pub auto_merge: bool,
-    /// Open every differing file automatically (`-a`).
-    pub auto_compare: bool,
-}
-
-/// Parsed desktop launch request.
-#[derive(Clone, Debug, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LaunchSpec {
-    /// Comparisons requested with positional arguments or `--diff`.
-    pub comparisons: Vec<LaunchComparison>,
-    /// `@blank` opens an empty comparison tab.
-    pub blank: bool,
-    /// `--comparison-file` target (not interpreted yet).
-    pub comparison_file: Option<String>,
-}
-
-fn flush_comparison(spec: &mut LaunchSpec, current: &mut LaunchComparison) {
-    if current.paths.is_empty() && current.output.is_none() && !current.auto_merge {
-        return;
-    }
-    spec.comparisons.push(std::mem::take(current));
-}
-
-/// A comparison loaded from a Meld `.meldcmp` file.
-#[derive(Clone, Debug, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SavedComparison {
-    /// Comparison type as stored by Meld (`File`, `Folder`, `Version control`, `Merge`).
-    pub kind: String,
-    /// Resolved local paths listed in creation order.
-    pub paths: Vec<String>,
-}
-
-fn decode_percent(value: &str) -> String {
-    let bytes = value.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'%' && index + 2 < bytes.len() {
-            let hex = &value[index + 1..index + 3];
-            if let Ok(byte) = u8::from_str_radix(hex, 16) {
-                out.push(byte);
-                index += 3;
-                continue;
-            }
-        }
-        out.push(bytes[index]);
-        index += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn file_uri_to_path(uri: &str) -> Result<std::path::PathBuf, String> {
-    let rest = uri
-        .trim()
-        .strip_prefix("file://")
-        .ok_or_else(|| format!("unsupported comparison URI: {uri}"))?;
-    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
-    let decoded = decode_percent(rest);
-    #[cfg(windows)]
-    {
-        let bytes = decoded.as_bytes();
-        let path = if bytes.len() >= 3 && bytes[0] == b'/' && bytes[2] == b':' {
-            decoded[1..].to_owned()
-        } else {
-            decoded
-        };
-        Ok(std::path::PathBuf::from(path))
-    }
-    #[cfg(not(windows))]
-    {
-        Ok(std::path::PathBuf::from(decoded))
-    }
-}
-
-fn parse_saved_comparison(text: &str) -> Result<SavedComparison, String> {
-    let mut section = false;
-    let mut kind = None;
-    let mut uris = None;
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
-            continue;
-        }
-        if line.starts_with('[') {
-            section = line.eq_ignore_ascii_case("[Comparison]");
-            continue;
-        }
-        if !section {
-            continue;
-        }
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        match key.trim().to_ascii_lowercase().as_str() {
-            "type" => kind = Some(value.trim().to_owned()),
-            "uris" => uris = Some(value.trim().to_owned()),
-            _ => {}
-        }
-    }
-    let kind = kind.ok_or("comparison file has no Comparison/type")?;
-    let uris = uris.ok_or("comparison file has no Comparison/uris")?;
-    let paths = uris
-        .split(';')
-        .map(str::trim)
-        .filter(|uri| !uri.is_empty())
-        .map(file_uri_to_path)
-        .collect::<Result<Vec<_>, _>>()?;
-    if paths.is_empty() {
-        return Err("comparison file lists no paths".to_owned());
-    }
-    Ok(SavedComparison {
-        kind,
-        paths: paths
-            .into_iter()
-            .map(|path| path.to_string_lossy().into_owned())
-            .collect(),
-    })
-}
-
-fn path_to_file_uri(path: &str) -> String {
-    let normalized = path.replace('\\', "/");
-    let absolute = if normalized.starts_with('/') {
-        normalized
-    } else {
-        format!("/{normalized}")
-    };
-    let mut encoded = String::new();
-    for character in absolute.chars() {
-        if character.is_ascii_alphanumeric()
-            || matches!(character, '-' | '_' | '.' | '~' | '/' | ':')
-        {
-            encoded.push(character);
-        } else {
-            let mut buffer = [0u8; 4];
-            for byte in character.encode_utf8(&mut buffer).as_bytes() {
-                encoded.push_str(&format!("%{byte:02X}"));
-            }
-        }
-    }
-    format!("file://{encoded}")
-}
+pub use ccmp_config::{LaunchComparison, LaunchSpec, SavedComparison, build_launch_spec};
 
 #[tauri::command]
-fn write_comparison_file(path: String, kind: String, paths: Vec<String>) -> Result<(), String> {
-    if paths.is_empty() {
-        return Err("a comparison needs at least one path".to_owned());
-    }
-    let uris = paths
-        .iter()
-        .map(|path| path_to_file_uri(path))
-        .collect::<Vec<_>>()
-        .join(";");
-    let text = format!("[Comparison]\ntype = {kind}\nuris = {uris}\n");
-    std::fs::write(&path, text).map_err(|err| format!("cannot write {path}: {err}"))
+async fn write_comparison_file(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    kind: String,
+    paths: Vec<String>,
+    file_view: Option<ccmp_config::SavedFileView>,
+    encodings: Option<Vec<Option<String>>>,
+    labels: Option<Vec<String>>,
+) -> Result<(), String> {
+    let state = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || {
+        let text = ccmp_config::format_saved_text_comparison(
+            &kind,
+            &paths,
+            file_view,
+            encodings.as_deref().unwrap_or_default(),
+            labels.as_deref().unwrap_or_default(),
+        )?;
+        state.write_export_protecting(Path::new(&path), text.as_bytes(), &paths)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
 fn read_comparison_file(path: String) -> Result<SavedComparison, String> {
-    let text =
-        std::fs::read_to_string(&path).map_err(|err| format!("cannot read {path}: {err}"))?;
-    parse_saved_comparison(&text)
-}
-
-/// Parse Meld-compatible launch arguments, skipping the flags `tauri dev`
-/// appends through cargo (`--no-default-features --color always --`).
-pub fn build_launch_spec<I>(args: I) -> LaunchSpec
-where
-    I: IntoIterator<Item = String>,
-{
-    let mut spec = LaunchSpec::default();
-    let mut current = LaunchComparison::default();
-    let mut iter = args.into_iter();
-    while let Some(arg) = iter.next() {
-        match arg.as_str() {
-            "--color" => {
-                // `--color VALUE`; the value is never a comparison path.
-                iter.next();
-            }
-            "--no-default-features" | "always" | "--" => {}
-            "-L" | "--label" => {
-                if let Some(label) = iter.next() {
-                    current.labels.push(label);
-                }
-            }
-            "-o" | "--output" => current.output = iter.next(),
-            "-a" | "--auto-compare" => current.auto_compare = true,
-            "--auto-merge" => current.auto_merge = true,
-            "-n" | "--newtab" | "-u" | "--unified" => {}
-            "--comparison-file" => spec.comparison_file = iter.next(),
-            "--diff" => flush_comparison(&mut spec, &mut current),
-            "@blank" => spec.blank = true,
-            _ if arg.starts_with('-') => {}
-            _ => {
-                if current.paths.len() < 3 {
-                    current.paths.push(arg);
-                }
-            }
-        }
-    }
-    flush_comparison(&mut spec, &mut current);
-    spec
+    ccmp_config::read_saved_comparison(Path::new(&path))
 }
 
 /// Command line request used to open the initial comparison(s).
 #[tauri::command]
-fn launch_spec() -> LaunchSpec {
-    build_launch_spec(std::env::args().skip(1))
-}
-
-/// Whether each dropped path is a directory (missing paths report `false`).
-#[tauri::command]
-fn paths_are_dirs(paths: Vec<String>) -> Vec<bool> {
-    paths
-        .iter()
-        .map(|path| {
-            std::fs::metadata(path)
-                .map(|meta| meta.is_dir())
-                .unwrap_or(false)
-        })
-        .collect()
+fn launch_spec() -> Result<LaunchSpec, String> {
+    let mut spec = ccmp_config::build_os_launch_spec(std::env::args_os().skip(1))?;
+    let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
+    spec.resolve_relative_to(&cwd);
+    Ok(spec)
 }
 
 /// Semantic kind of a path chosen in the home composer.
@@ -1245,6 +789,9 @@ pub struct PathKind {
     pub path: String,
     /// One of `file`, `folder`, `image`, `archive`, `comparison` or `missing`.
     pub kind: &'static str,
+    /// Filesystem spelling used only for duplicate detection in the home slots.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resolved: Option<String>,
 }
 
 fn classify_path(path: &str, exists: bool, is_dir: bool) -> &'static str {
@@ -1254,8 +801,7 @@ fn classify_path(path: &str, exists: bool, is_dir: bool) -> &'static str {
     if is_dir {
         return "folder";
     }
-    let lower = path.to_ascii_lowercase();
-    if lower.ends_with(".meldcmp") {
+    if ccmp_config::is_saved_comparison(Path::new(path)) {
         "comparison"
     } else if ccmp_archive::is_archive(path) {
         "archive"
@@ -1268,17 +814,49 @@ fn classify_path(path: &str, exists: bool, is_dir: bool) -> &'static str {
 
 /// Classify paths for the three-slot home composer.
 #[tauri::command]
-fn path_kinds(paths: Vec<String>) -> Vec<PathKind> {
-    paths
-        .into_iter()
-        .map(|path| {
-            let metadata = std::fs::metadata(&path);
-            let exists = metadata.is_ok();
-            let is_dir = metadata.map(|meta| meta.is_dir()).unwrap_or(false);
-            let kind = classify_path(&path, exists, is_dir);
-            PathKind { path, kind }
-        })
-        .collect()
+async fn path_kinds(paths: Vec<String>, resolve: Option<bool>) -> Result<Vec<PathKind>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let need_keys = resolve == Some(true) && paths.len() > 1;
+        paths
+            .into_iter()
+            .map(|path| {
+                let metadata = std::fs::metadata(&path);
+                let exists = metadata.is_ok();
+                let is_dir = metadata.is_ok_and(|meta| meta.is_dir());
+                let kind = classify_path(&path, exists, is_dir);
+                let resolved = if need_keys && exists {
+                    Path::new(&path)
+                        .canonicalize()
+                        .ok()
+                        .and_then(|target| target.into_os_string().into_string().ok())
+                } else {
+                    None
+                };
+                PathKind {
+                    path,
+                    kind,
+                    resolved,
+                }
+            })
+            .collect()
+    })
+    .await
+    .map_err(|err| err.to_string())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum PickerFormat {
+    Image,
+    Archive,
+}
+
+#[tauri::command]
+fn picker_extensions(format: PickerFormat) -> &'static [&'static str] {
+    match format {
+        PickerFormat::Image => ccmp_service::raster::IMAGE_EXTENSIONS,
+        PickerFormat::Archive => ccmp_archive::ARCHIVE_EXTENSIONS,
+    }
 }
 
 /// Desktop entry point.
@@ -1304,6 +882,9 @@ pub struct ImageInfo {
 /// Result of opening two images.
 #[derive(Serialize)]
 pub struct ImagePair {
+    /// Present when the caller requests a tab-owned comparison snapshot.
+    pub session_id: Option<u64>,
+    pub protected: bool,
     /// Left image.
     pub left: ImageInfo,
     /// Right image.
@@ -1333,122 +914,78 @@ pub struct ImageDiff {
 
 /// Compare two images pixel by pixel and return a visual difference map.
 #[tauri::command]
-async fn image_diff(left: String, right: String) -> Result<ImageDiff, String> {
+async fn image_diff(
+    store: State<'_, Arc<ImageSessions>>,
+    left: String,
+    right: String,
+    session_id: Option<u64>,
+) -> Result<ImageDiff, String> {
+    let paths = [left, right];
+    let snapshot = session_id
+        .map(|id| store.take_inputs(id, &paths))
+        .transpose()?;
     tauri::async_runtime::spawn_blocking(move || {
-        let left_image = image::open(&left)
-            .map_err(|err| format!("cannot decode {left}: {err}"))?
-            .to_rgba8();
-        let right_image = image::open(&right)
-            .map_err(|err| format!("cannot decode {right}: {err}"))?
-            .to_rgba8();
-        let (width, height) = left_image.dimensions();
-        let total = u64::from(width) * u64::from(height);
-        if left_image.dimensions() != right_image.dimensions() {
-            let (right_width, right_height) = right_image.dimensions();
-            return Ok(ImageDiff {
-                width,
-                height,
-                different: 0,
-                total,
-                ratio: 0.0,
-                data_url: None,
-                message: Some(format!(
-                    "dimensions differ: {width} × {height} vs {right_width} × {right_height}"
-                )),
-            });
-        }
-        if total > 80_000_000 {
-            return Err("image is too large to diff (80 megapixel limit)".to_owned());
-        }
-        let mut output = image::RgbaImage::new(width, height);
-        let mut different = 0u64;
-        for y in 0..height {
-            for x in 0..width {
-                let a = left_image.get_pixel(x, y);
-                let b = right_image.get_pixel(x, y);
-                let delta = (0..3)
-                    .map(|channel| (i32::from(a[channel]) - i32::from(b[channel])).unsigned_abs())
-                    .max()
-                    .unwrap_or(0);
-                if delta > 8 {
-                    different += 1;
-                    output.put_pixel(x, y, image::Rgba([239, 68, 68, 255]));
-                } else {
-                    let grey = (a[0] / 4).max(12);
-                    output.put_pixel(x, y, image::Rgba([grey, grey, grey, 255]));
-                }
-            }
-        }
-        let mut png = Vec::new();
-        image::DynamicImage::ImageRgba8(output)
-            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .map_err(|err| format!("cannot encode the difference image: {err}"))?;
-        let encoded = base64::engine::general_purpose::STANDARD.encode(&png);
-        Ok(ImageDiff {
-            width,
-            height,
-            different,
-            total,
-            ratio: different as f64 / total as f64,
-            data_url: Some(format!("data:image/png;base64,{encoded}")),
-            message: None,
-        })
+        let inputs = match snapshot {
+            Some(inputs) => inputs,
+            None => ImageSnapshot::read(&paths)?,
+        };
+        diff_images(&inputs)
     })
     .await
     .map_err(|err| format!("image diff failed: {err}"))?
 }
 
-/// True when a path has a raster-image extension.
-pub fn is_image_path(path: &str) -> bool {
-    let lower = path.to_ascii_lowercase();
-    [
-        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".ico",
-    ]
-    .iter()
-    .any(|ext| lower.ends_with(ext))
+fn diff_images(inputs: &[RasterSource; 2]) -> Result<ImageDiff, String> {
+    let left = inputs[0].decode_first_frame()?;
+    let right = inputs[1].decode_first_frame()?;
+    let result = raster::compare(&left, &right)?;
+    let data_url = if let Some(output) = result.mask {
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgba8(output)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .map_err(|err| format!("cannot encode the difference image: {err}"))?;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&png);
+        Some(format!("data:image/png;base64,{encoded}"))
+    } else {
+        None
+    };
+    Ok(ImageDiff {
+        width: result.width,
+        height: result.height,
+        different: result.different,
+        total: result.total,
+        ratio: result.ratio,
+        data_url,
+        message: result.message,
+    })
 }
 
-fn load_image_info(path: &str) -> Result<ImageInfo, String> {
-    let bytes = std::fs::read(path).map_err(|err| format!("cannot read {path}: {err}"))?;
-    if bytes.len() > 64 * 1024 * 1024 {
-        return Err(format!("{path} is larger than the 64 MiB image limit"));
-    }
-    let lower = path.to_ascii_lowercase();
-    let (mime, convert) = if lower.ends_with(".png") {
-        ("image/png", false)
-    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
-        ("image/jpeg", false)
-    } else if lower.ends_with(".gif") {
-        ("image/gif", false)
-    } else if lower.ends_with(".webp") {
-        ("image/webp", false)
-    } else if lower.ends_with(".bmp") {
-        ("image/bmp", true)
-    } else if lower.ends_with(".tif") || lower.ends_with(".tiff") {
-        ("image/tiff", true)
-    } else if lower.ends_with(".ico") {
-        ("image/x-icon", true)
-    } else {
-        return Err(format!("{path} is not a supported image"));
-    };
-    let reader = image::ImageReader::new(std::io::Cursor::new(&bytes))
-        .with_guessed_format()
-        .map_err(|err| format!("cannot inspect {path}: {err}"))?;
-    let (width, height) = reader
-        .into_dimensions()
-        .map_err(|err| format!("cannot decode {path}: {err}"))?;
-    let (data, mime) = if convert {
-        let decoded = image::load_from_memory(&bytes)
+/// True when a path has a raster-image extension.
+pub fn is_image_path(path: &str) -> bool {
+    raster::is_image_path(Path::new(path))
+}
+
+fn load_image_info(path: &str, input: &RasterSource) -> Result<ImageInfo, String> {
+    use image::ImageFormat::{Bmp, Ico, Tiff};
+    let (width, height) = input.dimensions;
+    let (encoded, mime) = if matches!(input.format, Bmp | Ico | Tiff) {
+        let decoded = input
+            .decode()
             .map_err(|err| format!("cannot decode {path}: {err}"))?;
         let mut encoded = std::io::Cursor::new(Vec::new());
         decoded
             .write_to(&mut encoded, image::ImageFormat::Png)
             .map_err(|err| format!("cannot re-encode {path}: {err}"))?;
-        (encoded.into_inner(), "image/png".to_owned())
+        (
+            base64::engine::general_purpose::STANDARD.encode(encoded.get_ref()),
+            "image/png",
+        )
     } else {
-        (bytes, mime.to_owned())
+        (
+            base64::engine::general_purpose::STANDARD.encode(input.bytes()),
+            input.format.to_mime_type(),
+        )
     };
-    let encoded = base64::engine::general_purpose::STANDARD.encode(&data);
     Ok(ImageInfo {
         path: path.to_owned(),
         name: PathBuf::from(path)
@@ -1457,20 +994,40 @@ fn load_image_info(path: &str) -> Result<ImageInfo, String> {
             .unwrap_or_else(|| path.to_owned()),
         width,
         height,
-        size: data.len() as u64,
-        mime: mime.clone(),
+        size: input.size(),
+        mime: mime.into(),
         data_url: format!("data:{mime};base64,{encoded}"),
     })
 }
 
 /// Open two images side by side.
 #[tauri::command]
-async fn open_images(left: String, right: String) -> Result<ImagePair, String> {
+async fn open_images(
+    store: State<'_, Arc<ImageSessions>>,
+    folders: State<'_, Arc<FolderStore>>,
+    left: String,
+    right: String,
+    snapshot: Option<bool>,
+    folder_session_id: Option<u64>,
+    folder_scan_revision: Option<u64>,
+) -> Result<ImagePair, String> {
+    let store = Arc::clone(&store);
+    let folders = Arc::clone(&folders);
+    let at = folder_revision(folder_session_id, folder_scan_revision)?;
     tauri::async_runtime::spawn_blocking(move || {
         let started = Instant::now();
-        let left_info = load_image_info(&left)?;
-        let right_info = load_image_info(&right)?;
+        let pair = ImageSnapshot::open([left, right], &folders, at)?;
+        let left_info = load_image_info(&pair.paths[0], &pair.inputs[0])?;
+        let right_info = load_image_info(&pair.paths[1], &pair.inputs[1])?;
+        let protected = pair.protected;
+        let session_id = if snapshot.unwrap_or(false) {
+            Some(store.insert(pair)?)
+        } else {
+            None
+        };
         Ok(ImagePair {
+            session_id,
+            protected,
             left: left_info,
             right: right_info,
             elapsed_ms: started.elapsed().as_millis() as u64,
@@ -1480,14 +1037,36 @@ async fn open_images(left: String, right: String) -> Result<ImagePair, String> {
     .map_err(|err| format!("image task failed: {err}"))?
 }
 
+#[tauri::command]
+async fn image_close(store: State<'_, Arc<ImageSessions>>, session_id: u64) -> Result<(), String> {
+    let snapshot = store.detach(session_id)?;
+    tauri::async_runtime::spawn_blocking(move || drop(snapshot))
+        .await
+        .map_err(|err| err.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .manage(AppState::new())
-        .manage(FolderStore::default())
-        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            let spec = build_launch_spec(argv.into_iter().skip(1));
+    #[cfg(all(windows, feature = "windows-qa"))]
+    let (builder, context) = windows_qa::configure(tauri::generate_context!())
+        .expect("configure the isolated background QA profile");
+    #[cfg(not(all(windows, feature = "windows-qa")))]
+    let (builder, context) = (tauri::Builder::default(), tauri::generate_context!());
+
+    let state = AppState::new();
+    builder
+        .manage(state.folders.clone())
+        .manage(state)
+        .manage(BinaryStore::default())
+        .manage(Arc::new(ImageSessions::default()))
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            let mut spec = build_launch_spec(argv.into_iter().skip(1));
+            spec.resolve_relative_to(Path::new(&cwd));
             let _ = app.emit("launch-spec", spec);
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -1501,7 +1080,11 @@ pub fn run() {
             merge_all,
             doc_text,
             apply_edits,
+            prepare_ending_copy,
             doc_meta,
+            recover_editor,
+            save_editor_copy,
+            set_doc_endings,
             save_doc,
             save_doc_as,
             revert_doc,
@@ -1510,13 +1093,21 @@ pub fn run() {
             format_patch,
             write_text_file,
             swap_docs,
+            preview_doc_trash,
             delete_doc,
             open_path,
             folder_open,
+            folder_close,
             folder_refresh,
             folder_children,
             folder_flat,
+            folder_comparison_batch,
             folder_path,
+            folder_preview,
+            binary_open,
+            binary_page,
+            binary_nearest,
+            binary_close,
             folder_copy,
             folder_delete,
             vc_status,
@@ -1525,98 +1116,45 @@ pub fn run() {
             vc_command,
             vc_compare,
             open_images,
+            image_close,
             image_diff,
             launch_spec,
             read_comparison_file,
             write_comparison_file,
-            paths_are_dirs,
-            path_kinds
+            path_kinds,
+            picker_extensions,
+            #[cfg(all(windows, feature = "windows-qa"))]
+            windows_qa::background_qa_frame
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running CodeComparison");
 }
+
+#[cfg(all(windows, feature = "windows-qa"))]
+mod windows_qa;
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn parse(args: &[&str]) -> LaunchSpec {
-        build_launch_spec(args.iter().map(|arg| arg.to_string()))
-    }
-
     #[test]
-    fn parses_pair_with_labels_and_output() {
-        let spec = parse(&[
-            "-L",
-            "Left",
-            "a.txt",
-            "-L",
-            "Right",
-            "b.txt",
-            "-o",
-            "out.txt",
-            "--auto-merge",
-        ]);
-        assert_eq!(spec.comparisons.len(), 1);
-        let group = &spec.comparisons[0];
-        assert_eq!(group.paths, ["a.txt", "b.txt"]);
-        assert_eq!(group.labels, ["Left", "Right"]);
-        assert_eq!(group.output.as_deref(), Some("out.txt"));
-        assert!(group.auto_merge);
-    }
-
-    #[test]
-    fn splits_diff_groups() {
-        let spec = parse(&["--diff", "a", "b", "--diff", "c", "d", "e"]);
-        assert_eq!(spec.comparisons.len(), 2);
-        assert_eq!(spec.comparisons[0].paths, ["a", "b"]);
-        assert_eq!(spec.comparisons[1].paths, ["c", "d", "e"]);
-    }
-
-    #[test]
-    fn skips_cargo_artifacts() {
-        let spec = parse(&["a", "b", "--no-default-features", "--color", "always", "--"]);
-        assert_eq!(spec.comparisons.len(), 1);
-        assert_eq!(spec.comparisons[0].paths, ["a", "b"]);
-    }
-
-    #[test]
-    fn blank_and_comparison_file() {
-        let spec = parse(&["@blank", "--comparison-file", "one.meldcmp"]);
-        assert!(spec.blank);
-        assert_eq!(spec.comparison_file.as_deref(), Some("one.meldcmp"));
-        assert!(spec.comparisons.is_empty());
-    }
-
-    #[test]
-    fn parses_meld_comparison_file() {
-        let text =
-            "[Comparison]\ntype = File\nuris = file:///C:/work/a%20b.txt;file:///C:/work/c.txt\n";
-        let saved = parse_saved_comparison(text).expect("parse");
-        assert_eq!(saved.kind, "File");
-        #[cfg(windows)]
-        assert_eq!(saved.paths, vec!["C:/work/a b.txt", "C:/work/c.txt"]);
-        #[cfg(not(windows))]
-        assert_eq!(saved.paths, vec!["/C:/work/a b.txt", "/C:/work/c.txt"]);
-    }
-
-    #[test]
-    fn writes_comparison_uris_that_parse_back() {
-        let uri = path_to_file_uri("C:\\work\\a b.txt");
-        assert_eq!(uri, "file:///C:/work/a%20b.txt");
-        let text = format!("[Comparison]\ntype = File\nuris = {uri};file:///C:/work/c.txt\n");
-        let saved = parse_saved_comparison(&text).expect("parse");
-        #[cfg(windows)]
-        assert_eq!(saved.paths, vec!["C:/work/a b.txt", "C:/work/c.txt"]);
-        #[cfg(not(windows))]
-        assert_eq!(saved.paths, vec!["/C:/work/a b.txt", "/C:/work/c.txt"]);
-    }
-
-    #[test]
-    fn rejects_comparison_without_uris() {
-        let text = "[Comparison]\ntype = Folder\n";
-        assert!(parse_saved_comparison(text).is_err());
-        assert!(parse_saved_comparison("[Other]\ntype = File\nuris = file:///C:/a").is_err());
+    fn vc_action_routes_resolve_to_the_adapter() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join(".hg")).unwrap();
+        let error = tauri::async_runtime::block_on(vc_action(
+            root.path().to_str().unwrap().to_owned(),
+            "resolve".to_owned(),
+            vec!["conflicted.txt".to_owned()],
+            None,
+        ))
+        .unwrap_err();
+        assert_eq!(
+            error,
+            ccmp_vc::VcError::Unsupported(
+                "Mercurial conflict resolution requires the Mercurial client".to_owned(),
+            )
+            .to_string()
+        );
     }
 
     #[test]
@@ -1625,6 +1163,10 @@ mod tests {
         assert_eq!(classify_path("C:\\work\\proj", true, true), "folder");
         assert_eq!(classify_path("C:\\work\\a.TXT", true, false), "file");
         assert_eq!(classify_path("C:\\work\\a.PNG", true, false), "image");
+        assert_eq!(classify_path(".PnG", true, false), "image");
+        assert_eq!(classify_path(".meldcmp", true, false), "comparison");
+        assert_eq!(classify_path(".meldcmp.bak", true, false), "file");
+        assert_eq!(classify_path(".png", true, true), "folder");
         assert_eq!(classify_path("C:\\work\\a.tar.gz", true, false), "archive");
         assert_eq!(
             classify_path("C:\\work\\a.MELDCMP", true, false),

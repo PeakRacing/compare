@@ -39,11 +39,11 @@ export function shortcutGroups(isMac: boolean): ShortcutGroup[] {
         { keys: `${alt}+\\`, description: "Swap the two file panes" },
         {
           keys: `${alt}+←`,
-          description: "Copy the left file over the right one",
+          description: "Copy the right file over the left one",
         },
         {
           keys: `${alt}+→`,
-          description: "Copy the right file over the left one",
+          description: "Copy the left file over the right one",
         },
         { keys: `${alt}+Delete`, description: "Move the active file to the trash" },
       ],

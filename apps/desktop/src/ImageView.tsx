@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "./i18n";
+import { zoomImagePane } from "./imageZoom";
 
 export type ImageInfo = {
   path: string;
@@ -23,9 +23,19 @@ export type ImageDiff = {
 };
 
 type Props = {
+  difference: Promise<ImageDiff | null>;
   left: ImageInfo;
   right: ImageInfo;
+  viewport: ImageViewport;
 };
+
+export function newImageViewport() {
+  return {
+    fit: true, levels: [100, 100] as [number, number], active: 0 as 0 | 1,
+    synced: true, showDiff: false, offsets: [{ x: 0, y: 0 }, { x: 0, y: 0 }],
+  };
+}
+type ImageViewport = ReturnType<typeof newImageViewport>;
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -38,25 +48,40 @@ function ImagePane({
   zoom,
   fit,
   onZoom,
+  onActivate,
+  offset,
 }: {
   info: ImageInfo;
   zoom: number;
   fit: boolean;
   onZoom: (zoom: number) => void;
+  onActivate: () => void;
+  offset: { x: number; y: number };
 }) {
   const scroller = useRef<HTMLDivElement | null>(null);
   const dragging = useRef<{ x: number; y: number; left: number; top: number } | null>(
     null,
   );
+  useLayoutEffect(() => {
+    scroller.current?.scrollTo(offset.x, offset.y);
+  }, [offset]);
 
-  function handleWheel(event: React.WheelEvent) {
-    if (event.ctrlKey || event.metaKey) {
+  const zoomFromWheel = useEffectEvent((delta: number) =>
+    onZoom(zoom * (delta < 0 ? 1.1 : 0.9)));
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    const handleWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
-      onZoom(Math.min(800, Math.max(10, zoom * (event.deltaY < 0 ? 1.1 : 0.9))));
-    }
-  }
+      if (event.deltaY !== 0) zoomFromWheel(event.deltaY);
+    };
+    element.addEventListener("wheel", handleWheel, { passive: false });
+    return () => element.removeEventListener("wheel", handleWheel);
+  }, []);
 
   function handlePointerDown(event: React.PointerEvent) {
+    onActivate();
     if (fit) return;
     const element = scroller.current;
     if (!element) return;
@@ -95,7 +120,10 @@ function ImagePane({
       <div
         className={`image-scroll${fit ? " fit" : ""}`}
         ref={scroller}
-        onWheel={handleWheel}
+        onScroll={event => {
+          offset.x = event.currentTarget.scrollLeft;
+          offset.y = event.currentTarget.scrollTop;
+        }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -110,7 +138,7 @@ function ImagePane({
               ? undefined
               : {
                   width: `${(info.width * zoom) / 100}px`,
-                  height: "auto",
+                  height: `${(info.height * zoom) / 100}px`,
                 }
           }
         />
@@ -119,30 +147,26 @@ function ImagePane({
   );
 }
 
-export function ImagePairView({ left, right }: Props) {
+export function ImagePairView({ left, right, difference, viewport }: Props) {
   const { t } = useI18n();
-  const [fit, setFit] = useState(true);
-  const [zoom, setZoom] = useState(100);
-  const [rightZoom, setRightZoom] = useState(100);
-  const [synced, setSynced] = useState(true);
+  const [fit, setFit] = useState(viewport.fit);
+  const [levels, setLevels] = useState(viewport.levels);
+  const [active, setActive] = useState(viewport.active);
+  const [synced, setSynced] = useState(viewport.synced);
   const [diff, setDiff] = useState<ImageDiff | null>(null);
   const [diffBusy, setDiffBusy] = useState(false);
-  const [showDiff, setShowDiff] = useState(false);
+  const [showDiff, setShowDiff] = useState(viewport.showDiff);
+  useLayoutEffect(() => {
+    Object.assign(viewport, { fit, levels, active, synced, showDiff });
+  }, [viewport, fit, levels, active, synced, showDiff]);
 
   useEffect(() => {
     let cancelled = false;
     setDiff(null);
-    setShowDiff(false);
     setDiffBusy(true);
-    void invoke<ImageDiff>("image_diff", {
-      left: left.path,
-      right: right.path,
-    })
+    void difference
       .then((result) => {
         if (!cancelled) setDiff(result);
-      })
-      .catch(() => {
-        if (!cancelled) setDiff(null);
       })
       .finally(() => {
         if (!cancelled) setDiffBusy(false);
@@ -150,30 +174,43 @@ export function ImagePairView({ left, right }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [left.path, right.path]);
+  }, [difference]);
 
-  const setBoth = (next: number) => {
+  const zoom = levels[active];
+  const zoomPane = (side: 0 | 1, next: number) => {
+    setActive(side);
     setFit(false);
-    setZoom(next);
+    setLevels(current => zoomImagePane(current, side, next, synced));
   };
 
   return (
     <div className="image-view">
       <div className="image-toolbar">
-        <button onClick={() => setFit(true)}>{t("Fit")}</button>
-        <button onClick={() => setBoth(100)}>100%</button>
-        <button onClick={() => setBoth(Math.max(10, zoom / 1.25))}>−</button>
+        <button onClick={() => {
+          for (const offset of viewport.offsets) {
+            offset.x = 0;
+            offset.y = 0;
+          }
+          setFit(true);
+        }}>{t("Fit")}</button>
+        <button onClick={() => zoomPane(active, 100)}>100%</button>
+        <button onClick={() => zoomPane(active, zoom / 1.25)}>−</button>
         <span className="image-zoom">{fit ? t("fit") : `${Math.round(zoom)}%`}</span>
-        <button onClick={() => setBoth(Math.min(800, zoom * 1.25))}>+</button>
+        <button onClick={() => zoomPane(active, zoom * 1.25)}>+</button>
         <button
           className={`text-button${synced ? " active" : ""}`}
+          aria-pressed={synced}
           title={t("Apply zoom to both panes")}
-          onClick={() => setSynced(!synced)}
+          onClick={() => {
+            if (!synced) setLevels([zoom, zoom]);
+            setSynced(!synced);
+          }}
         >
           {t("sync")}
         </button>
         <button
           className={`text-button${showDiff ? " active" : ""}`}
+          aria-pressed={Boolean(showDiff && diff?.data_url)}
           disabled={diffBusy || !diff?.data_url}
           title={t("Show pixels that differ")}
           onClick={() => setShowDiff((value) => !value)}
@@ -201,23 +238,19 @@ export function ImagePairView({ left, right }: Props) {
         <div className="image-panes">
         <ImagePane
           info={left}
-          zoom={synced ? zoom : 100}
+          offset={viewport.offsets[0]}
+          zoom={levels[0]}
           fit={fit}
-          onZoom={setBoth}
+          onActivate={() => setActive(0)}
+          onZoom={next => zoomPane(0, next)}
         />
         <ImagePane
           info={right}
-          zoom={synced ? zoom : rightZoom}
+          offset={viewport.offsets[1]}
+          zoom={levels[1]}
           fit={fit}
-          onZoom={(next) => {
-            setFit(false);
-            if (synced) {
-              setZoom(next);
-              setRightZoom(next);
-            } else {
-              setRightZoom(next);
-            }
-          }}
+          onActivate={() => setActive(1)}
+          onZoom={next => zoomPane(1, next)}
         />
         </div>
       )}

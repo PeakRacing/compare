@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   pull_request:
 
 env:
@@ -24,7 +24,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libssl-dev libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -32,17 +32,233 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Build desktop assets
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run build
+
       - name: Format
         run: cargo fmt --all -- --check
 
       - name: Clippy
-        run: cargo clippy --workspace --exclude codecomparison --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
-      - name: Test core crates
-        run: cargo test --workspace --exclude codecomparison
+      - name: Test workspace and desktop backend
+        run: cargo test --locked --workspace
 
-      - name: Check desktop shell
-        run: cargo check -p codecomparison
+      - name: Exchange saved comparison paths with Linux GIO
+        if: runner.os == 'Linux'
+        run: cargo test --locked -p ccmp-config --test meld_gio -- --ignored --exact exchanges_file_uris_with_installed_meld_gio
+
+  native-windows:
+    name: Native GPUI regressions (Windows x64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/native-prototype
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "apps/native-prototype -> target"
+
+      - name: Prepare repository comparison clients
+        shell: pwsh
+        run: |
+          if (!(Get-Command hg -ErrorAction SilentlyContinue)) {
+            python -m pip install mercurial
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          git --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          hg --version
+
+      - name: Test native workbench and aligned editor
+        run: cargo test --locked --release -j 2 --target x86_64-pc-windows-msvc --bin ccmp-native-preview --example aligned_host -- --test-threads=2
+
+      - name: Build native Windows executable
+        run: |
+          cargo build --locked --release -j 2 --target x86_64-pc-windows-msvc --bin ccmp-native-preview
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe "$env:RUNNER_TEMP/native-release.exe"
+
+      - name: Verify native Windows CLI help, version and argument errors
+        run: python ../../scripts/qa/windows-launch-unicode.py target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe
+
+      - name: Build native visual QA executable
+        run: cargo build --locked --release -j 2 --target x86_64-pc-windows-msvc --features windows-visual-qa --bin ccmp-native-preview
+
+      - name: Verify native installer registration, upgrade and user-file preservation
+        shell: pwsh
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'
+          if (!(Test-Path -LiteralPath $compiler)) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          # The distinct visual-QA payload represents the older install. The
+          # candidate being installed and checked is the ordinary Release EXE.
+          & ../../scripts/qa/native-install.ps1 -WithRegistration -MakeNsis $compiler -PreviousExecutable target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe -Executable "$env:RUNNER_TEMP/native-release.exe"
+
+      - name: Keep native installer acceptance record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-windows-installer-qa
+          path: |
+            .tmp/qa-native-parity/native-install-*/result.json
+            .tmp/qa-native-parity/native-install-*/*/makensis.log
+            .tmp/qa-native-parity/native-install-*/*/package.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+
+      - name: Verify native text alignment and inline difference colors
+        run: |
+          python -m pip install Pillow comtypes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python ../../scripts/qa/native-text-paint.py target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe text-paint-results
+
+      - name: Verify native folder colors and keyboard focus in both themes
+        run: python ../../scripts/qa/native-folder-rows.py target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe folder-row-results
+
+      - name: Verify three-root missing cells and confirmed copy destinations
+        run: python ../../scripts/qa/native-folder-three.py target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe folder-row-results/three-roots
+
+      - name: Verify 7-Zip archive tabs, protected members and extraction cleanup
+        run: python ../../scripts/qa/native-archive-tabs.py target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe archive-tab-results
+
+      - name: Verify image zoom, tab restoration and panning across a disk reload
+        run: python ../../scripts/qa/native-image-zoom.py target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe image-zoom-results
+
+      - name: Preserve image comparison diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-image-zoom
+          path: |
+            apps/native-prototype/image-zoom-results/image-zoom.json
+            apps/native-prototype/image-zoom-results/pan-*.png
+            apps/native-prototype/image-zoom-results/ccmp-qa-*/mask-*.png
+          if-no-files-found: ignore
+
+      - name: Verify binary address, page and difference navigation
+        run: python ../../scripts/qa/native-hex-navigation.py target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe hex-navigation-results
+
+      - name: Verify Git rename selection and compared revisions
+        run: python ../../scripts/qa/native-repository-rename.py target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe git-rename-results
+
+      - name: Verify Git conflict actions, deleted stages and compared revisions
+        run: |
+          foreach ($case in 'modified', 'local-deleted', 'remote-deleted', 'both-renamed') {
+            python ../../scripts/qa/native-repository-rename.py target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe "git-conflict-$case" --conflict $case
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
+      - name: Verify native home slots and file dialogs
+        run: python ../../scripts/qa/native-home.py --executable target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe --output home-results
+
+      - name: Verify minimized single-instance restore and keyboard focus in both languages
+        run: python ../../scripts/qa/native-focus.py --executable target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe --output focus-results
+
+      - name: Verify native merge and undo
+        run: python ../../scripts/qa/native-merge.py --executable target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe --output merge-results
+
+      - name: Verify native save conflict and encoding recovery
+        run: python ../../scripts/qa/native-save.py --executable target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe --output save-results
+
+      - name: Preserve failed Windows folder frames
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-folder-rows
+          path: |
+            apps/native-prototype/folder-row-results/**/folder.png
+            apps/native-prototype/folder-row-results/**/*-header.png
+            apps/native-prototype/folder-row-results/**/rows.json
+          if-no-files-found: ignore
+
+      - name: Preserve Windows text paint results and reference frames
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-text-paint
+          path: |
+            apps/native-prototype/text-paint-results/*.png
+            apps/native-prototype/text-paint-results/pixel-results.json
+            apps/native-prototype/text-paint-results/ccmp-qa-*/physical-dpi.json
+          if-no-files-found: ignore
+
+      - name: Preserve raw text frames on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-text-paint-raw
+          path: apps/native-prototype/text-paint-results/ccmp-qa-*/*.png
+          if-no-files-found: ignore
+
+      - name: Test real Mercurial rename in native workbench
+        run: cargo test --locked --release -j 2 --target x86_64-pc-windows-msvc --bin ccmp-native-preview -- --ignored --exact workbench::tests::mercurial_moved_file_opens_parent_text_and_editable_working_copy
+
+      - name: Verify folder copy, active cell and Windows Recycle Bin recovery
+        run: cargo test --locked --release -j 2 --target x86_64-pc-windows-msvc --bin ccmp-native-preview -- --ignored --exact folder_view::tests::folder_keyboard_copy_and_recycle_updates_states_and_restores_target
+
+      - name: Verify recycling a text file preserves the unsaved draft and original bytes
+        run: cargo test --locked --release -j 2 --target x86_64-pc-windows-msvc --bin ccmp-native-preview -- --ignored --exact file_commands::tests::confirmed_text_trash_recycles_the_file_and_keeps_the_draft
+
+  native-unix:
+    name: Native GPUI build and single-instance tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    defaults:
+      run:
+        working-directory: apps/native-prototype
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "apps/native-prototype -> target"
+
+      - name: Install Linux native window and font libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig1-dev libfreetype-dev liblzma-dev subversion
+
+      - name: Build native application including system file dialogs
+        run: cargo build --locked --bin ccmp-native-preview
+
+      - name: Verify the linked desktop launcher's headless commands
+        run: python3 ../../scripts/check-native-launcher.py target/debug/ccmp-native-preview
+
+      - name: Test single-instance startup and launch forwarding
+        run: |
+          cargo test --locked --bin ccmp-native-preview instance::tests::
+
+      - name: Check embedded icons and markup completion under Linux
+        if: runner.os == 'Linux'
+        run: cargo test --locked --bin ccmp-native-preview -- workspace_icons_are_embedded markup_input_uses_the_desktop_fixtures
+
+      - name: Test real Subversion conflict and replacement in the service and native workbench
+        if: runner.os == 'Linux'
+        run: |
+          cargo test --locked --manifest-path ../../Cargo.toml -p ccmp-service --features repositories --test subversion -- --ignored
+          cargo test --locked --bin ccmp-native-preview -- --ignored --exact workbench::tests::subversion_conflict_and_replacement_open_base_pairs_from_the_repository_tab
 
   frontend:
     name: Frontend
@@ -58,4 +274,5 @@ jobs:
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
       - run: npm ci
+      - run: npm test
       - run: npm run build

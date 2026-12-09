@@ -83,8 +83,7 @@ export function Menu({
   useLayoutEffect(() => {
     if (!open) return;
     place();
-    const first = itemRefs.current.findIndex(Boolean);
-    if (first >= 0) itemRefs.current[first]?.focus();
+    itemRefs.current.find((element) => element && !element.disabled)?.focus();
   }, [open, place]);
 
   useEffect(() => {
@@ -116,8 +115,8 @@ export function Menu({
 
   const run = (entry: Extract<MenuEntry, { id: string }>) => {
     if (entry.disabled) return;
-    onSelect(entry.id);
     close();
+    onSelect(entry.id);
   };
 
   return (

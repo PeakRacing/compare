@@ -1,0 +1,13 @@
+[
+  {"file":"query.SQL","doc":"  SELECT acct.profile.name, f(12, '中😀') FROM acct;\nSELECT id;","start":16,"parents":[[14,21],[9,26],[2,51]],"left":[14,9,2,0],"right":[21,26,29,30,32,39,40,45,50,51]},
+  {"file":"literal.sql","doc":"SELECT f(12, '中😀'), 3.5e-2; SELECT 1;","start":15,"parents":[[13,18],[8,19],[0,28]],"left":[13,9,8,7,0],"right":[18,19,27,28,35,37,38]},
+  {"file":"remarks.cql","doc":"SELECT a /*x /* y */ z*/ FROM ks.t;","start":16,"parents":[[9,24],[0,35]],"left":[9,7,0],"right":[24,29,32,34,35]},
+  {"file":"remarks.cql","doc":"// 第一行😀\nSELECT ks.t FROM ks;","start":4,"parents":[[0,8]],"left":[0],"right":[8,15,18,20,25,28,29]},
+  {"file":"oracle.pls","doc":"SELECT q'[x''表😀;]' FROM dual; SELECT 1;","start":14,"parents":[[7,19],[0,30]],"left":[7,0],"right":[19,24,29,30,37,39,40]},
+  {"file":"oracle.pls","doc":"SELECT _utf8'中', N'文', e'x\\'y' FROM dual;","start":10,"parents":[[7,15],[0,41]],"left":[7,0],"right":[15,21,30,35,40,41]},
+  {"file":"punct.sql","doc":"  SELECT f([a, b], {c:d});  ","start":10,"parents":[[10,11],[10,25],[2,26]],"left":[9,2,0],"right":[11,12,13,16,17,20,21,23,24,25]},
+  {"file":"trivia.sql","doc":"  -- hello\n select x; -- end\n","start":1,"parents":[],"left":[0],"right":[10,18,20,21,28,29]},
+  {"file":"final.sql","doc":"select a /*inside*/ from tab -- outside","start":26,"parents":[[25,28],[0,28]],"left":[25,20,9,7,0],"right":[28,39]},
+  {"file":"columns.sql","doc":"SELECT t.*, schema.tbl FROM t;","start":8,"parents":[[8,9],[7,9],[0,30]],"left":[7,0],"right":[9,10,18,22,27,29,30]},
+  {"file":"draft.sql","doc":"SELECT e.","start":8,"parents":[[8,9],[7,9],[0,9]],"left":[7,0],"right":[9]}
+]

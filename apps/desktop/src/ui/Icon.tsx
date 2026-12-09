@@ -19,7 +19,10 @@ export type IconName =
   | "moon"
   | "monitor"
   | "file"
+  | "file-code"
   | "folder"
+  | "folder-open"
+  | "link"
   | "archive"
   | "branch"
   | "image"
@@ -102,6 +105,9 @@ const paths: Record<IconName, ReactElement> = {
     </>
   ),
   folder: <path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" />,
+  "folder-open": <path d="M3 17V7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v1M3 17l2-6h17l-3 8H5a2 2 0 01-2-2z" />,
+  "file-code": <><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8zM14 3v5h5" /><path d="M10 12l-2 2 2 2M14 12l2 2-2 2" /></>,
+  link: <><path d="M10 13a5 5 0 007 .1l3-3a5 5 0 00-7-7l-2 2M14 11a5 5 0 00-7-.1l-3 3a5 5 0 007 7l2-2" /></>,
   archive: (
     <>
       <rect x="3" y="4" width="18" height="5" rx="1.2" />

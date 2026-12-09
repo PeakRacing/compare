@@ -1,0 +1,120 @@
+[
+  {
+    "name": "canonical accent",
+    "text": "é e\u0301 E\u0301 É",
+    "pattern": "é",
+    "expected": [[0, 2, true], [3, 6, true], [7, 10, true], [11, 13, true]]
+  },
+  {
+    "name": "case sensitive with fullwidth letters",
+    "text": "ＡＢＣ ABC abc",
+    "pattern": "ABC",
+    "caseSensitive": true,
+    "expected": [[0, 9, true], [10, 13, true]]
+  },
+  {
+    "name": "ends within a compatibility expansion",
+    "text": "ﬃ f ｆ",
+    "pattern": "f",
+    "expected": [[0, 3, false], [4, 5, true], [6, 9, true]]
+  },
+  {
+    "name": "starts within a compatibility expansion",
+    "text": "ﬃ ffi",
+    "pattern": "fi",
+    "expected": [[0, 3, false], [5, 7, true]]
+  },
+  {
+    "name": "covers the complete compatibility expansion",
+    "text": "ﬃ ffi",
+    "pattern": "ffi",
+    "expected": [[0, 3, true], [4, 7, true]]
+  },
+  {
+    "name": "precision refers to original scalar boundaries",
+    "text": "e\u0301 É",
+    "pattern": "e",
+    "expected": [[0, 1, true], [4, 6, false]]
+  },
+  {
+    "name": "contextual lowercase in query but not across source scalars",
+    "text": "ΟΣ Ος οσ",
+    "pattern": "ΟΣ",
+    "expected": [[5, 9, true]]
+  },
+  {
+    "name": "escaped line break after emoji and accent",
+    "text": "🧪é\n甲 🧪E\u0301\n甲",
+    "pattern": "\\n甲",
+    "expected": [[6, 10, true], [18, 22, true]]
+  },
+  {
+    "name": "whole word with canonical accent",
+    "text": "e\u0301clair e\u0301 éclair é",
+    "pattern": "é",
+    "wholeWord": true,
+    "expected": [[9, 12, true], [21, 23, true]]
+  },
+  {
+    "name": "whole word boundaries next to combining marks",
+    "text": "a\u0301word word word\u0345",
+    "pattern": "word",
+    "caseSensitive": true,
+    "wholeWord": true,
+    "expected": [[8, 12, true]]
+  },
+  {
+    "name": "whole word in CJK identifiers",
+    "text": "中_1a 中_1 中_11 中_1",
+    "pattern": "中_1",
+    "wholeWord": true,
+    "expected": [[7, 12, true], [20, 25, true]]
+  },
+  {
+    "name": "normalization reorders the query only",
+    "text": "e\u0300\u0316 e\u0316\u0300",
+    "pattern": "e\u0300\u0316",
+    "caseSensitive": true,
+    "expected": [[6, 11, true]]
+  },
+  {
+    "name": "supplementary compatibility letter",
+    "text": "𝐀 A a 🧪",
+    "pattern": "a",
+    "expected": [[0, 4, true], [5, 6, true], [7, 8, true]]
+  },
+  {
+    "name": "ASCII overlap with rejected word boundaries",
+    "text": "aaa aa aaaa",
+    "pattern": "aa",
+    "caseSensitive": true,
+    "wholeWord": true,
+    "expected": [[4, 6, true]]
+  },
+  {
+    "name": "adjacent expanded characters",
+    "text": "⑩⑩ 1010",
+    "pattern": "10",
+    "caseSensitive": true,
+    "expected": [[0, 3, true], [3, 6, true], [7, 9, true], [9, 11, true]]
+  },
+  {
+    "name": "escaped backslash remains literal",
+    "text": "\\n \n \\\\n",
+    "pattern": "\\\\n",
+    "caseSensitive": true,
+    "expected": [[0, 2, true], [6, 8, true]]
+  },
+  {
+    "name": "ASCII case insensitive",
+    "text": "alpha ALPHA ALPha alpha",
+    "pattern": "ALPHA",
+    "expected": [[0, 5, true], [6, 11, true], [12, 17, true], [18, 23, true]]
+  },
+  {
+    "name": "accented needle cannot match ASCII",
+    "text": "alpha alpha",
+    "pattern": "é",
+    "expected": []
+  }
+]

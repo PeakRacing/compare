@@ -5,6 +5,7 @@ import {
   StateEffect,
   StateField,
   type Extension,
+  type Text,
 } from "@codemirror/state";
 import {
   Decoration,
@@ -13,14 +14,14 @@ import {
   highlightWhitespace,
   lineNumbers,
   WidgetType,
+  ViewPlugin,
   type DecorationSet,
+  type ViewUpdate,
 } from "@codemirror/view";
 import {
   HighlightStyle,
-  LanguageDescription,
   syntaxHighlighting,
 } from "@codemirror/language";
-import { languages } from "@codemirror/language-data";
 import { tags } from "@lezer/highlight";
 
 export type ChangeKind = "equal" | "insert" | "delete" | "replace" | "conflict";
@@ -38,12 +39,16 @@ export interface DocMeta {
   path: string;
   name: string;
   encoding: string;
+  encodingOverride?: string | null;
   eol: string;
   bom: string;
   readonly: boolean;
   dirty: boolean;
   version: number;
   lineCount: number;
+  byteLength: number;
+  protected: boolean;
+  hasBackingFile: boolean;
   mixedEol: boolean;
   lossy: boolean;
 }
@@ -163,9 +168,11 @@ function markedRanges(
   return ranges;
 }
 
+const maxInlinePairUnits = 8000;
+
 /** Word-level difference between two changed lines, in UTF-16 offsets. */
 export function wordRanges(base: string, target: string): WordChange {
-  if (!base || !target || base.length + target.length > 8000) {
+  if (base.length + target.length > maxInlinePairUnits) {
     return { base: [], target: [] };
   }
   const baseTokens = tokenizeLine(base);
@@ -241,62 +248,44 @@ export function wordRanges(base: string, target: string): WordChange {
   };
 }
 
-function lineStarts(lines: string[]): number[] {
-  const starts = new Array<number>(lines.length);
-  let offset = 0;
-  for (let index = 0; index < lines.length; index += 1) {
-    starts[index] = offset;
-    offset += lines[index].length + 1;
-  }
-  return starts;
-}
+type InlineViewport = { doc: Text; visibleRanges: readonly { from: number; to: number }[] };
 
-/** Character-level marks for aligned lines of replace chunks in pair mode. */
-export function computeInlineMarks(
-  pair: PairView,
-): Record<number, CharMark[]> {
-  const marks: Record<number, CharMark[]> = {
-    [pair.left.docId]: [],
-    [pair.right.docId]: [],
-  };
-  if (pair.left.text.length + pair.right.text.length > 12_000_000) return marks;
-  const leftLines = pair.left.text.split("\n");
-  const rightLines = pair.right.text.split("\n");
-  const leftStarts = lineStarts(leftLines);
-  const rightStarts = lineStarts(rightLines);
-  let budget = 40_000;
+/** Compare only lines visible in either editor, using live CodeMirror text. */
+export function computeInlineMarks(pair: PairView, left: InlineViewport, right: InlineViewport): Record<number, CharMark[]> {
+  const marks: Record<number, CharMark[]> = { [pair.left.docId]: [], [pair.right.docId]: [] };
+  const visible = (pane: InlineViewport) => pane.visibleRanges.map(({ from, to }) =>
+    [pane.doc.lineAt(from).number - 1, pane.doc.lineAt(to).number] as const);
+  const leftVisible = visible(left);
+  const rightVisible = visible(right);
+  let budget = 100_000;
   for (const chunk of pair.chunks) {
-    if (chunk.kind !== "replace" || budget <= 0) continue;
-    const count = Math.min(
-      chunk.base_end - chunk.base_start,
-      chunk.target_end - chunk.target_start,
-    );
-    for (let index = 0; index < count && budget > 0; index += 1) {
-      const leftLine = chunk.base_start + index;
-      const rightLine = chunk.target_start + index;
-      if (leftLine >= leftLines.length || rightLine >= rightLines.length) break;
-      const change = wordRanges(leftLines[leftLine], rightLines[rightLine]);
-      for (const [from, to] of change.base) {
-        marks[pair.left.docId].push({
-          from: leftStarts[leftLine] + from,
-          to: leftStarts[leftLine] + to,
-          kind: "delete",
-        });
+    if (chunk.kind !== "replace") continue;
+    if (budget <= 0) break;
+    const wanted = new Set<number>();
+    for (const [ranges, origin, end] of [[leftVisible, chunk.base_start, chunk.base_end], [rightVisible, chunk.target_start, chunk.target_end]] as const) {
+      const count = end - origin;
+      for (const [lo, hi] of ranges) {
+        for (let i = Math.max(0, lo - origin); i < Math.min(count, hi - origin) && wanted.size < 400; i += 1) {
+          wanted.add(i);
+        }
       }
-      for (const [from, to] of change.target) {
-        marks[pair.right.docId].push({
-          from: rightStarts[rightLine] + from,
-          to: rightStarts[rightLine] + to,
-          kind: "insert",
-        });
-      }
-      budget -= change.base.length + change.target.length;
     }
-  }
-  const limit = 20_000;
-  for (const key of Object.keys(marks)) {
-    const docId = Number(key);
-    if (marks[docId].length > limit) marks[docId] = marks[docId].slice(0, limit);
+    for (const index of wanted) {
+      const a = chunk.base_start + index + 1;
+      const b = chunk.target_start + index + 1;
+      const base = a <= chunk.base_end && a <= left.doc.lines ? left.doc.line(a) : undefined;
+      const target = b <= chunk.target_end && b <= right.doc.lines ? right.doc.line(b) : undefined;
+      const length = (base?.length ?? 0) + (target?.length ?? 0);
+      if (length > maxInlinePairUnits || length + 1 > budget) continue;
+      budget -= length + 1;
+      const change = wordRanges(base?.text ?? "", target?.text ?? "");
+      if (base) for (const [from, to] of change.base) {
+        marks[pair.left.docId].push({ from: base.from + from, to: base.from + to, kind: "delete" });
+      }
+      if (target) for (const [from, to] of change.target) {
+        marks[pair.right.docId].push({ from: target.from + from, to: target.from + to, kind: "insert" });
+      }
+    }
   }
   return marks;
 }
@@ -319,7 +308,10 @@ export interface EditResult {
   version: number;
   dirty: boolean;
   lineCount: number;
+  byteLength: number;
   applied: boolean;
+  endingReceipt?: import("./editorEndings").EndingReceipt;
+  endingFormat?: import("./editorEndings").EndingFormat;
 }
 
 export const setHighlights = StateEffect.define<Highlight[]>();
@@ -335,16 +327,6 @@ export interface ViewOptions {
   tabSize: number;
   theme: ThemeMode;
 }
-
-export const defaultViewOptions: ViewOptions = {
-  wrap: false,
-  lineNumbers: true,
-  activeLine: false,
-  whitespace: false,
-  fontSize: 13,
-  tabSize: 4,
-  theme: "system",
-};
 
 export const viewOptionsCompartment = new Compartment();
 
@@ -379,47 +361,46 @@ function lineClass(kind: HighlightKind): string | null {
   }
 }
 
-function buildDecorations(
-  highlights: Highlight[],
-  doc: EditorState["doc"],
-): DecorationSet {
-  const builder = new RangeSetBuilder<Decoration>();
-  const classes = new Map<number, Set<string>>();
-  for (const highlight of highlights) {
-    const cls = lineClass(highlight.kind);
-    if (!cls) continue;
-    for (let line = highlight.start; line < highlight.end && line < doc.lines; line += 1) {
-      const from = doc.line(line + 1).from;
-      const set = classes.get(from);
-      if (set) {
-        set.add(cls);
-      } else {
-        classes.set(from, new Set([cls]));
-      }
+const highlightRanges = StateField.define<Highlight[]>({
+  create: () => [],
+  update(value, tr) {
+    for (const effect of tr.effects) if (effect.is(setHighlights)) return effect.value;
+    return value;
+  },
+});
+
+const visibleHighlights = ViewPlugin.fromClass(class {
+  decorations: DecorationSet;
+  constructor(view: EditorView) { this.decorations = this.build(view); }
+  update(update: ViewUpdate) {
+    if (update.viewportChanged || update.docChanged ||
+      update.startState.field(highlightRanges) !== update.state.field(highlightRanges)) {
+      this.decorations = this.build(update.view);
     }
   }
-  const ordered = [...classes.entries()].sort((left, right) => left[0] - right[0]);
-  for (const [from, set] of ordered) {
-    builder.add(from, from, Decoration.line({ class: [...set].join(" ") }));
-  }
-  return builder.finish();
-}
-
-function makeHighlightField(): StateField<DecorationSet> {
-  return StateField.define<DecorationSet>({
-    create: () => Decoration.none,
-    update(value, tr) {
-      let next = value.map(tr.changes);
-      for (const effect of tr.effects) {
-        if (effect.is(setHighlights)) {
-          next = buildDecorations(effect.value, tr.state.doc);
-        }
+  build(view: EditorView) {
+    const doc = view.state.doc;
+    const first = doc.lineAt(view.viewport.from).number - 1;
+    const last = doc.lineAt(view.viewport.to).number;
+    const classes = new Map<number, Set<string>>();
+    for (const highlight of view.state.field(highlightRanges)) {
+      if (highlight.end <= first || highlight.start >= last) continue;
+      const cls = lineClass(highlight.kind);
+      if (!cls) continue;
+      for (let line = Math.max(first, highlight.start); line < Math.min(last, highlight.end); line += 1) {
+        const from = doc.line(line + 1).from;
+        const set = classes.get(from);
+        if (set) set.add(cls);
+        else classes.set(from, new Set([cls]));
       }
-      return next;
-    },
-    provide: (field) => EditorView.decorations.from(field),
-  });
-}
+    }
+    const builder = new RangeSetBuilder<Decoration>();
+    for (const [from, set] of [...classes].sort((a, b) => a[0] - b[0])) {
+      builder.add(from, from, Decoration.line({ class: [...set].join(" ") }));
+    }
+    return builder.finish();
+  }
+}, { decorations: (view) => view.decorations });
 
 function charClass(kind: CharMark["kind"]): string {
   switch (kind) {
@@ -875,25 +856,7 @@ export function editorPhrases(locale: string): Extension {
 }
 
 
-const languageLoads = new Map<string, Promise<Extension | null>>();
-
-/** Resolve a file name to a CodeMirror language, loading its grammar lazily. */
-export function loadLanguageFor(path: string): Promise<Extension | null> {
-  const base = path.split(/[\\/]/).pop() ?? path;
-  const description =
-    LanguageDescription.matchFilename(languages, path) ??
-    LanguageDescription.matchFilename(languages, base) ??
-    LanguageDescription.matchFilename(languages, base.toLowerCase());
-  if (!description) return Promise.resolve(null);
-  const cached = languageLoads.get(description.name);
-  if (cached) return cached;
-  const promise = description
-    .load()
-    .then((support) => support as Extension)
-    .catch(() => null);
-  languageLoads.set(description.name, promise);
-  return promise;
-}
+export { loadLanguageFor } from "./editorLanguage";
 
 export function paneExtensions(
   readonly: boolean,
@@ -903,12 +866,13 @@ export function paneExtensions(
 ): Extension[] {
   return [
     viewOptionsCompartment.of(viewOptionExtensions(viewOptions)),
-    editableCompartment.of(EditorView.editable.of(!readonly)),
+    editableCompartment.of([EditorView.editable.of(!readonly), EditorState.readOnly.of(readonly)]),
     themeCompartment.of(themeExtension(theme)),
     highlightCompartment.of(highlightExtension(theme)),
     languageCompartment.of([]),
     phrasesCompartment.of(editorPhrases(locale)),
-    makeHighlightField(),
+    highlightRanges,
+    visibleHighlights,
     makeCharField(),
     makeAlignField(),
     makeFindField(),

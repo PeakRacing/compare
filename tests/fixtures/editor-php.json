@@ -1,0 +1,16 @@
+[
+  {"file":"view.PHP","doc":"<?php echo $user->name; ?>","start":20,"parents":[[18,22],[11,22],[6,23]],"left":[18,16,11,6,0],"right":[22,23,26]},
+  {"file":"call.php3","doc":"<?php function foo($a) { return $a->bar(3); }","start":37,"parents":[[36,39],[32,39],[32,42],[25,43],[23,45],[6,45]],"left":[36,34,32,25,23,18,15,6,0],"right":[39,42,43,45]},
+  {"file":"closure.php4","doc":"<?php $data = fn($x) => $x + 1; ?>","start":25,"parents":[[24,26],[24,30],[14,30],[6,30],[6,31]],"left":[24,21,16,14,12,6,0],"right":[26,28,30,31,34]},
+  {"file":"message.php5","doc":"<?php echo \"Hi $name\"; ?>","start":16,"parents":[[15,20],[11,21],[6,22]],"left":[15,11,6,0],"right":[20,21,22,25]},
+  {"file":"query.php7","doc":"<?php echo '中😀'; // example ?>\n","start":13,"parents":[[11,16],[6,17]],"left":[11,6,0],"right":[16,17,29,31,32]},
+  {"file":"view.phtml","doc":"<div class=\"hero\"><b>中😀</b><?= $row['title'] ?></div>","start":14,"parents":[[11,17],[5,17],[0,18],[0,28],[0,31],[0,54]],"left":[11,10,5,1,0],"right":[17,18,21,24,28,54]},
+  {"file":"view.phtml","doc":"<div class=\"hero\"><b>中😀</b><?= $row['title'] ?></div>","start":40,"parents":[[37,44],[32,45],[0,54]],"left":[37,36,32,28,0],"right":[44,45,48,54]},
+  {"file":"template.php","doc":"<p>before <?php echo $a; ?> after</p>","start":22,"parents":[[21,23],[16,24],[3,33],[0,37]],"left":[21,16,10,0],"right":[23,24,27,37]},
+  {"file":"template.php","doc":"<p>before <?php echo $a; ?> after</p>","start":30,"parents":[[27,37],[25,37],[0,37]],"left":[3,0],"right":[33,37]},
+  {"file":"script.php","doc":"<script>let x = foo(a.b);</script><?php echo 0;?>","start":22,"parents":[[22,23],[20,23],[19,24],[16,24],[8,25],[0,34],[0,39]],"left":[20,19,16,14,12,8,0],"right":[23,24,25,34,39,44,46,47,49]},
+  {"file":"script.php","doc":"<script>let x = foo(<?= $a ?>, config.name);</script>","start":32,"parents":[[31,37],[31,42],[29,53],[27,53],[0,53]],"left":[31,29,27,24,20,0],"right":[37,42,43,44,53]},
+  {"file":"pure.phtml","doc":"<b>Hi</b>","start":4,"parents":[[3,5],[0,9]],"left":[3,0],"right":[5,9]},
+  {"file":"conditional.php","doc":"<?php if ($ok) { ?><b><?= $x ?></b><?php } ?>","start":27,"parents":[[26,28],[19,35],[15,42],[6,45]],"left":[26,22,19,17,15,9,6,0],"right":[28,31,35,40,42,45]},
+  {"file":"literal.php","doc":"<?php echo 'tag ?> <?php'; echo $x; ?>","start":13,"parents":[[11,25],[6,26]],"left":[11,6,0],"right":[25,26,31,34,35,38]}
+]

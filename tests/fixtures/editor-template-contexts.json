@@ -1,0 +1,19 @@
+[
+  {"file":"view.vue","doc":"<p>中文🧪 &amp; {{ x }}</p>\n","runs":[[0,"html"],[3,"none"],[14,"html"],[19,"none"],[22,"script"],[25,"none"],[27,"html"],[31,"none"],[32,"html"]]},
+  {"file":"view.vue","doc":"<p :title=\"x + y\" v-if=\"a\" @click=\"go()\" class=\"static\">plain</p>","runs":[[0,"html"],[3,"none"],[11,"script"],[16,"none"],[17,"html"],[18,"none"],[24,"script"],[25,"none"],[26,"html"],[27,"none"],[35,"script"],[39,"none"],[40,"html"],[56,"none"],[61,"html"]]},
+  {"file":"view.vue","doc":"<script setup>\n const x=1;\n</script>\n<style>\n.a{}\n</style>","runs":[[0,"html"],[14,"script"],[28,"html"],[36,"none"],[37,"html"],[44,"style"],[51,"html"]]},
+  {"file":"sample.jinja","doc":"<p>标题</p>{% if ready %}\n{{ name }}\n{# note #}\n{% endif %}","runs":[[0,"html"],[13,"none"],[27,"html"],[28,"none"],[38,"html"],[39,"none"],[49,"html"],[50,"none"]]},
+  {"file":"sample.j2","doc":"{% raw %}\n{{ x }}\n{% endraw %}\n<script>const q=1;</script>","runs":[[0,"none"],[9,"html"],[18,"none"],[30,"html"],[39,"script"],[50,"html"],[58,"none"]]},
+  {"file":"sample.liquid","doc":"a{% assign x = '%}' %}{{ x }}\n{% comment %}🧪 {{ x }}{% endcomment %}z","runs":[[0,"html"],[1,"hash"],[29,"html"],[30,"hash"],[71,"html"],[72,"hash"]]},
+  {"file":"sample.liquid","doc":"{% raw %}<i>{{ raw }}</i>{% endraw %}\n<style> a {} </style>","runs":[[0,"hash"],[9,"html"],[25,"hash"],[37,"html"],[45,"style"],[52,"html"],[59,"hash"]]},
+  {"file":"sample.liquid","doc":"<script>const x = '{{ user }}';\n</script>","runs":[[0,"html"],[8,"script"],[19,"hash"],[29,"script"],[33,"html"],[41,"hash"]]},
+  {"file":"v.vue","doc":"<textarea>{{ x }}</textarea>\n<x :foo=abc>","runs":[[0,"html"],[28,"none"],[29,"html"],[32,"none"],[40,"html"]]},
+  {"file":"v.vue","doc":"<script></script><style></style>","runs":[[0,"html"],[8,"script"],[9,"html"],[24,"style"],[25,"html"]]},
+  {"file":"v.vue","doc":"{{ unclosed ","runs":[[0,"none"],[2,"script"],[12,"html"]]},
+  {"file":"v.vue","doc":"<script type=\"text/plain\">é</script>","runs":[[0,"html"]]},
+  {"file":"v.vue","doc":"<script>\nconst hello = 1;\n","runs":[[0,"html"],[8,"script"],[26,"html"]]},
+  {"file":"a.liquid","doc":"{% assign x = \"a\\\" %}ok","runs":[[0,"hash"],[21,"html"],[23,"hash"]]},
+  {"file":"a.liquid","doc":"{% raw %}{{x}}{%- endraw -%}a","runs":[[0,"hash"],[9,"html"],[29,"hash"]]},
+  {"file":"a.j2","doc":"a{{ {'k': '}}'} }}z","runs":[[0,"html"],[1,"none"],[18,"html"],[19,"none"]]},
+  {"file":"v.vue","doc":"<p onclick=alert(1) style='color:red'>hi</p>","runs":[[0,"html"],[11,"script"],[19,"html"],[27,"style"],[37,"html"],[38,"none"],[40,"html"]]}
+]

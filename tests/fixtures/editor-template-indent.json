@@ -1,0 +1,7 @@
+[
+  ["html.j2","<section>\n{% if a %}\n<p>\ntext\n</p>\n{% else %}\n{{ b }}\n{% endif %}\n</section>","<section>\n{% if a %}\n  <p>\n    text\n  </p>\n{% else %}\n  {{ b }}\n{% endif %}\n</section>"],
+  ["nested.liquid","{% for i in list %}\ntext\n{% if i %}\n{{ i }}\n{% else %}\nzz\n{% endif %}\n{% endfor %}","{% for i in list %}\n  text\n  {% if i %}\n    {{ i }}\n  {% else %}\n    zz\n  {% endif %}\n{% endfor %}"],
+  ["nested.jinja2","{% for i in list %}\ntext\n{% if i %}\n{{ i }}\n{% else %}\nzz\n{% endif %}\n{% endfor %}","{% for i in list %}\n  text\n  {% if i %}\n    {{ i }}\n  {% else %}\n    zz\n  {% endif %}\n{% endfor %}"],
+  ["case.liquid","{% case fruit %}\n{% when \"x\" %}\napple\n{% when \"y\" %}\napricot\n{% endcase %}","{% case fruit %}\n{% when \"x\" %}\n  apple\n{% when \"y\" %}\n  apricot\n{% endcase %}"],
+  ["markup.jinja","<main>\n<section>\n{{ q }}\n</section>\n</main>","<main>\n  <section>\n    {{ q }}\n  </section>\n</main>"]
+]

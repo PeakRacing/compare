@@ -1,0 +1,11 @@
+[
+  ["", []],
+  ["  , \r\n, ", []],
+  [" .git/, **/build/**, *.{log,tmp} ", [".git/", "**/build/**", "*.{log,tmp}"]],
+  ["{src,{bench,tests}}/**\r\nkeep.log\r*.tmp\n*.bak", ["{src,{bench,tests}}/**", "keep.log", "*.tmp", "*.bak"]],
+  ["*.[a,b], {note\\,1,backup}.txt, 表\\,格😀.txt", ["*.[a,b]", "{note\\,1,backup}.txt", "表\\,格😀.txt"]],
+  ["[^],x]{1,2}, [{,}], [😀,文].tmp, *.log", ["[^],x]{1,2}", "[{,}]", "[😀,文].tmp", "*.log"]],
+  ["\\{data\\,archive\\}, no[bracket, *.log", ["\\{data\\,archive\\}", "no[bracket", "*.log"]],
+  ["{unclosed, {inner,group}, *.tmp", ["{unclosed", "{inner,group}", "*.tmp"]],
+  ["\ufeff\u0085build/\u0085,\u3000文档/*.tmp", ["build/", "文档/*.tmp"]]
+]

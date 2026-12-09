@@ -7,6 +7,7 @@ members = [
     "crates/ccmp-vc",
     "crates/ccmp-archive",
     "crates/ccmp-config",
+    "crates/ccmp-service",
     "crates/ccmp-headless",
     "apps/desktop/src-tauri",
 ]
@@ -17,13 +18,14 @@ default-members = [
     "crates/ccmp-vc",
     "crates/ccmp-archive",
     "crates/ccmp-config",
+    "crates/ccmp-service",
     "crates/ccmp-headless",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.90"
 license = "MIT OR Apache-2.0"
 authors = ["CodeComparison contributors"]
 repository = "https://github.com/codecomparison/codecomparison"
@@ -35,6 +37,7 @@ ccmp-fs = { path = "crates/ccmp-fs" }
 ccmp-vc = { path = "crates/ccmp-vc" }
 ccmp-archive = { path = "crates/ccmp-archive" }
 ccmp-config = { path = "crates/ccmp-config" }
+ccmp-service = { path = "crates/ccmp-service" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -44,7 +47,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 imara-diff = "0.2.0"
 similar = "3"
-ropey = "1.6.1"
+ropey = { version = "1.6.1", default-features = false, features = ["simd"] }
 encoding_rs = "0.8.44"
 chardetng = "1.0.0"
 unicode-segmentation = "1.12"
@@ -61,7 +64,7 @@ flate2 = "1.1"
 bzip2 = "0.6"
 xz2 = "0.1"
 zstd = "0.13"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico"] }
 clap = { version = "4.5", features = ["derive"] }
 dirs = "6"
 tempfile = "3"

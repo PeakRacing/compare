@@ -1,0 +1,16 @@
+{
+  "enter": [
+    [".card|", ".card\n  |"],
+    [".card|\n  color: red", ".card\n  |\n  color: red"],
+    [".card\n  &:hover|\n    color: red", ".card\n  &:hover\n    |\n    color: red"],
+    [".card\n  color:| red", ".card\n  color:\n    |red"],
+    [".card\n  color: red|\n.footer", ".card\n  color: red\n  |\n.footer"],
+    [".card\n  color: red|", ".card\n  color: red\n|"],
+    [".card\n  content: \"中😀\"|", ".card\n  content: \"中😀\"\n|"],
+    ["@mixin space($n)|\n  color: red", "@mixin space($n)\n|\n  color: red"]
+  ],
+  "indent": [
+    [".card\n    &:hover\n         color: red\n    margin: 0\n.footer\n        color: blue", ".card\n  &:hover\n    color: red\n  margin: 0\n.footer\n  color: blue"],
+    ["@mixin gap($n)\n     padding: $n\n.card\n    @include gap(4px)", "@mixin gap($n)\n  padding: $n\n.card\n  @include gap(4px)"]
+  ]
+}

@@ -1,0 +1,52 @@
+[
+  {
+    "files": [
+      "测量.ino",
+      "driver.H",
+      "sample.c"
+    ],
+    "doc": "// 采样🧪\nvoid loop() { bus.write<uint16_t>(reading + 1); }",
+    "caret": "reading",
+    "parents": [
+      "reading",
+      "reading + 1",
+      "(reading + 1)",
+      "bus.write<uint16_t>(reading + 1)",
+      "bus.write<uint16_t>(reading + 1);",
+      "{ bus.write<uint16_t>(reading + 1); }",
+      "void loop() { bus.write<uint16_t>(reading + 1); }"
+    ]
+  },
+  {
+    "files": [
+      "pins.h"
+    ],
+    "doc": "template<class T> struct Port { T read() const; };",
+    "caret": "T read",
+    "parents": [
+      "T",
+      "T read() const;",
+      "{ T read() const; }",
+      "struct Port { T read() const; }",
+      "template<class T> struct Port { T read() const; };"
+    ]
+  },
+  {
+    "files": ["meter.hpp", "types.H"],
+    "doc": "// 类型 🧪\nusing Meter = board::device::Reading<unsigned>;",
+    "caret": "device",
+    "parents": ["device", "board::device", "board::device::Reading", "board::device::Reading<unsigned>", "using Meter = board::device::Reading<unsigned>;"]
+  },
+  {
+    "files": ["read.cpp"],
+    "doc": "int f() { return ns::read<int>(3); }",
+    "caret": "read",
+    "parents": ["read", "ns::read", "ns::read<int>", "ns::read<int>(3)", "return ns::read<int>(3);"]
+  },
+  {
+    "files": ["read.ino"],
+    "doc": "int f() { return ns::read<int>(3); }",
+    "caret": "int>",
+    "parents": ["int", "<int>", "ns::read<int>", "ns::read<int>(3)", "return ns::read<int>(3);"]
+  }
+]

@@ -1,0 +1,11 @@
+[
+  {"file":"module.WAT","doc":"(module (func $main (param $x i32) (result i32) local.get $x))","start":38,"parents":[[36,42],[35,47],[8,61],[0,62]],"left":[36,35,20,14,9,8,1,0],"right":[42,46,47,57,60,61,62]},
+  {"file":"test.wast","doc":"(assert_return (invoke \"算😀\" (i32.const -0x1_2)) (i32.const +18))","start":25,"parents":[[23,28],[15,48],[0,65]],"left":[23,16,15,1,0],"right":[28,47,48,64,65]},
+  {"file":"test.wast","doc":"(assert_return (invoke \"算😀\" (i32.const -0x1_2)) (i32.const +18))","start":42,"parents":[[40,46],[29,47],[15,48],[0,65]],"left":[40,30,29,23,16,15,1,0],"right":[46,47,48,64,65]},
+  {"file":"literal.wat","doc":"  (data \"中\\22😀\") ;; 标记\n (memory 1)  ","start":22,"parents":[[18,23]],"left":[18,2,0],"right":[23,35,37]},
+  {"file":"comments.wast","doc":"(module (; outer (; inner ;) (memory 1))","start":22,"parents":[[8,28],[0,40]],"left":[8,1,0],"right":[28,39,40]},
+  {"file":"values.wat","doc":"(func $sum (f64.const -0x1.ap+2) (f32.const +1_0.5e-2))","start":25,"parents":[[22,31],[11,32],[0,55]],"left":[22,12,11,6,1,0],"right":[31,32,54,55]},
+  {"file":"group.wat","doc":"(module  (func) (memory 1))","start":9,"parents":[[9,10],[9,15],[0,27]],"left":[1,0],"right":[15,26,27]},
+  {"file":"empty.wast","doc":"   ;; empty\n  ","start":1,"parents":[],"left":[0],"right":[11,14]},
+  {"file":"draft.wat","doc":"(module (func $name","start":16,"parents":[[14,19],[8,19],[0,19]],"left":[14,9,8,1,0],"right":[19]}
+]
