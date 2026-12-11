@@ -17,7 +17,7 @@ from background_desktop import (
 )
 
 
-TITLE = "CodeComparison"
+TITLE = "Compare"
 NAMES = {
     "en": ("Compare", "Help and about", "Preferences", "Close"),
     "zh-CN": ("比较", "帮助与关于", "偏好设置", "关闭"),

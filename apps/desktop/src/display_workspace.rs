@@ -780,9 +780,9 @@ fn tokens(line: &str) -> Vec<Token<'_>> {
         // excludes alphabetic combining marks that Rust's is_alphabetic includes.
         let class = if ch == '\u{feff}' || (ch != '\u{85}' && ch.is_whitespace()) {
             0
-        } else if ch == '_' || (ch.is_alphanumeric() && (ch.is_ascii() || matches!(
+        } else if ch == '_' || ch.is_ascii_alphanumeric() || (!ch.is_ascii() && matches!(
             ch.general_category_group(), GeneralCategoryGroup::Letter | GeneralCategoryGroup::Number
-        ))) {
+        )) {
             1
         } else {
             2

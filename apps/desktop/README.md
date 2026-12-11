@@ -1,4 +1,4 @@
-# CodeComparison 原生工作区
+# Compare 原生工作区
 
 这是项目的 GPUI 原生桌面应用，包含文本、三方合并、十六进制、目录与归档、图片和版本库工作区。它使用 GPUI Kit 0.9.1 和默认后端 gpui-pre 0.3.12。文件读写和比较由共享 Rust 服务提供；Windows 默认发布便携程序与 NSIS 安装包。当前覆盖范围见[原生功能对照](../../docs/native-parity.md)，早期双栏测量保留在 [Windows 双栏验证记录](../../docs/qa-native-prototype.md)。
 
@@ -23,7 +23,7 @@ cargo build --locked --release --manifest-path apps/desktop/Cargo.toml --target 
 在 Windows 上补跑四项需要系统工具的功能测试时，将 `hg.exe`、`svn.exe` 和 `svnadmin.exe` 所在目录加入当前终端的 PATH。下面的命令使用临时仓库和文件，覆盖 Mercurial 移动、Subversion 冲突与替换，以及文本和目录工作区的回收站操作。
 
 ```powershell
-cargo test --locked --release --manifest-path apps/desktop/Cargo.toml --bin ccmp-native-preview -- --ignored --test-threads=1 confirmed_text_trash folder_keyboard_copy_and_recycle mercurial_moved subversion_conflict
+cargo test --locked --release --manifest-path apps/desktop/Cargo.toml --bin Compare -- --ignored --test-threads=1 confirmed_text_trash folder_keyboard_copy_and_recycle mercurial_moved subversion_conflict
 ```
 
 ```powershell
@@ -37,9 +37,9 @@ cargo run --locked --offline --release -p ccmp-service --example pair_perf -- .t
 从 x64 Visual Studio Developer PowerShell 构建带 `windows-qa` 功能的独立测试程序。测试脚本在 Windows 的非输入桌面运行完整工作区，报告当前差异版本对应的布局、主进程工作集和进程树 Private Bytes。脚本为各用例创建临时设置和独立的单实例通道，并通过 Job Object 回收测试进程。
 
 ```powershell
-cargo rustc --locked --release --target x86_64-pc-windows-msvc --manifest-path apps/desktop/Cargo.toml --bin ccmp-native-preview --features windows-qa --target-dir .tmp/native-background-build -- -C codegen-units=16 -C llvm-args=-import-instr-limit=0
+cargo rustc --locked --release --target x86_64-pc-windows-msvc --manifest-path apps/desktop/Cargo.toml --bin Compare --features windows-qa --target-dir .tmp/native-background-build -- -C codegen-units=16 -C llvm-args=-import-instr-limit=0
 node scripts/qa/text-fixtures.mjs .tmp/native-background-fixtures
-python scripts/qa/native-background.py --executable .tmp/native-background-build/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe --fixtures .tmp/native-background-fixtures --output .tmp/native-background-run
+python scripts/qa/native-background.py --executable .tmp/native-background-build/x86_64-pc-windows-msvc/release/Compare.exe --fixtures .tmp/native-background-fixtures --output .tmp/native-background-run
 ```
 
 输出目录需为新目录，报告写入 `native-background.json`。测试会检查 10 万行双栏、第二进程转交和启动后打开 10 MiB 文件。分组用例需要 PATH 上的 Git，在同一窗口打开 `.meldcmp` 三侧目录、二进制、ZIP、图片、Git、三方合并及双栏文本，并检查最近记录、UTF-8 BOM 和 CRLF 合并输出、输入字节及窗口正常退出。系统文件选择器、输入法和真实桌面视觉仍按实窗项目验收。
@@ -47,19 +47,19 @@ python scripts/qa/native-background.py --executable .tmp/native-background-build
 键盘焦点、安全保存和窗口 DPI 回归复用上述测试程序。用安装了 `comtypes` 的 Windows Python 运行。焦点回归检查弹窗导航和恢复。保存回归核对 BOM、混合换行、冲突时的草稿、跨标签防覆盖和 GB2312 另存 UTF-8。DPI 回归在 100% 缩放的 Windows 主机上向测试窗口发送 144 DPI 消息，检查差异抽屉、箭头命中和草稿保留。
 
 ```powershell
-python scripts/qa/native-focus.py --executable .tmp/native-background-build/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe --output .tmp/native-focus-run
-python scripts/qa/native-home.py --executable .tmp/native-background-build/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe --output .tmp/native-home-run
-python scripts/qa/native-save.py --executable .tmp/native-background-build/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe --output .tmp/native-save-run
-python scripts/qa/native-dpi.py --executable .tmp/native-background-build/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe --output .tmp/native-dpi-run
+python scripts/qa/native-focus.py --executable .tmp/native-background-build/x86_64-pc-windows-msvc/release/Compare.exe --output .tmp/native-focus-run
+python scripts/qa/native-home.py --executable .tmp/native-background-build/x86_64-pc-windows-msvc/release/Compare.exe --output .tmp/native-home-run
+python scripts/qa/native-save.py --executable .tmp/native-background-build/x86_64-pc-windows-msvc/release/Compare.exe --output .tmp/native-save-run
+python scripts/qa/native-dpi.py --executable .tmp/native-background-build/x86_64-pc-windows-msvc/release/Compare.exe --output .tmp/native-dpi-run
 ```
 
 在实际 150% 显示器上验收时，为上面的 DPI 命令添加 `--system-dpi 144` 并指定新的输出目录。实际 100% 使用 `--system-dpi 96`。该模式读取测试窗口和所在显示器的缩放值，在系统配置匹配时验证编辑区、差异箭头和保存结果。默认模式继续在 100% 环境下验证窗口收到 DPI 变更消息后的行为。
 
-程序路径为 `apps/desktop/target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe`。无参数打开首页；两个路径自动识别，三个文件按本地、结果、远端顺序合并；单个版本库路径进入版本库视图。支持 `--diff` 分组、`-L` 栏名和 `.meldcmp`。例如：
+程序路径为 `apps/desktop/target/x86_64-pc-windows-msvc/release/Compare.exe`。无参数打开首页；两个路径自动识别，三个文件按本地、结果、远端顺序合并；单个版本库路径进入版本库视图。支持 `--diff` 分组、`-L` 栏名和 `.meldcmp`。例如：
 
 ```powershell
-& 'apps/desktop/target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe' 'left.txt' 'right.txt'
-& 'apps/desktop/target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe' --auto-merge 'local.txt' 'result.txt' 'remote.txt' --output 'merged.txt'
+& 'apps/desktop/target/x86_64-pc-windows-msvc/release/Compare.exe' 'left.txt' 'right.txt'
+& 'apps/desktop/target/x86_64-pc-windows-msvc/release/Compare.exe' --auto-merge 'local.txt' 'result.txt' 'remote.txt' --output 'merged.txt'
 ```
 
 同一 Windows 登录会话和权限级别内，再次启动会在已有窗口打开请求。相对路径仍按第二次启动时的工作目录解析。
@@ -72,12 +72,12 @@ Linux 和 macOS 的再次启动也通过本地套接字转交给同一用户的�
 
 无窗口比较与三方合并沿用独立的 `ccmp.exe`。在仓库根目录运行 `cargo build --locked --release -p ccmp-headless`，生成 `target/release/ccmp.exe`。例如，`ccmp merge base.txt local.txt remote.txt -o merged.txt --json` 将合并文本写入指定文件，并在标准输出返回 JSON。存在未解决冲突时，文件含冲突标记，退出码为 1。
 
-直接复制 Release 的 `ccmp-native-preview.exe` 即可便携运行，包含 Windows 图标和版本资源。体积以该 exe 的实际字节数为准。`--version` 在初始化单实例或界面前打印版本，供命令行检查。
+直接复制 Release 的 `Compare.exe` 即可便携运行，包含 Windows 图标和版本资源。体积以该 exe 的实际字节数为准。`--version` 在初始化单实例或界面前打印版本，供命令行检查。
 
 从仓库根目录运行以下命令可生成带版本号的单文件便携 EXE。脚本核对副本的 SHA-256，同一构建可以重复执行。如果输出位置已有不同内容的同名程序，脚本会保留该文件并报告冲突。
 
 ```powershell
-$portable = & ./apps/desktop/packaging/windows/portable.ps1 -Executable ./apps/desktop/target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe
+$portable = & ./apps/desktop/packaging/windows/portable.ps1 -Executable ./apps/desktop/target/x86_64-pc-windows-msvc/release/Compare.exe
 $portable | Select-Object FullName, Length
 ```
 
@@ -88,7 +88,7 @@ cargo build --locked --release --target x86_64-pc-windows-msvc --manifest-path a
 & apps/desktop/packaging/windows/pack.ps1
 ```
 
-预览安装包使用独立的当前用户安装项，默认目录为 `%LOCALAPPDATA%\Programs\CodeComparison Native Preview`。程序文件先写入同一目标下的暂存目录；如果已有文件在用，安装程序会短时重试，仍无法更改时保留旧文件。卸载只移除本包的程序文件、登记和快捷方式，设置仍位于 `%APPDATA%\CodeComparison\Native`。原生打包不加入默认发布流程。
+预览安装包使用独立的当前用户安装项，默认目录为 `%LOCALAPPDATA%\Programs\Compare`。程序文件先写入同一目标下的暂存目录；如果已有文件在用，安装程序会短时重试，仍无法更改时保留旧文件。卸载只移除本包的程序文件、登记和快捷方式，设置仍位于 `%APPDATA%\CodeComparison\Native`。原生打包不加入默认发布流程。
 
 可用前后两份原生 x64 便携构建复跑安装验收。`-WithRegistration` 使用独立的当前用户注册表键，并将程序和开始菜单快捷方式写到工作区临时目录。省略该参数可单独测试文件操作。两种模式都通过无窗 `--version` 确认安装后的程序可运行。以下命令使用本轮验证过的 EXE，也可将路径换成其他两份构建。[NSIS 命令行参数](https://nsis.sourceforge.io/Docs/Chapter3.html)
 
@@ -121,7 +121,7 @@ $candidate = '.tmp/qa-native-parity/f-ime-cancel-selection/windows-x64/CodeCompa
 - 查找、替换及「转到行」在编辑区右上角浮动显示。单栏查找可在继续编辑时保留；全栏查找和「转到行」在点击外部时收起。可用 `Esc` 关闭工具并回到当前栏。长行中的匹配会随定位横向滚入可见范围。
 - 双栏和三栏的「重新比较」或 `F5` 用当前编辑内容重算差异。需要读取磁盘上的新内容时，用各栏菜单的「从磁盘重新载入」。
 - 「转到行」接受 `42:5`（第 42 行的第 5 个 UTF-16 单元之后，`:5` 定位当前行）、`+5` / `-5`（相对当前行）、`50%`（文件中部）。超出的行和列停在文件或行的边界；无效格式会提示修改。
-- 在支持语法的编辑器内，`Ctrl+I` 逐层扩大到外部结构，`Alt+←/→` 跳过语法结构，加 `Shift` 从各自的锚点扩选。例如，先用 `Ctrl+Shift+L` 选中相同的词，再用 `Ctrl+I` 可同时选择各词所在的结构。离开编辑器后 `Alt+←/→` 仍用于整份复制。纯文本及大文件模式仍可用 `Ctrl+I` 转到行。语法覆盖及验收边界见[原生功能对照](../../docs/native-parity.md)；[语法组件许可证](vendor/NOTICE-syntax.txt)也可在 `F1` 帮助中复制。
+- 在支持语法的编辑器内，`Ctrl+I` 逐层扩大到外部结构，`Alt+←/→` 跳过语法结构，加 `Shift` 从各自的锚点扩选。例如，先用 `Ctrl+Shift+L` 选中相同的词，再用 `Ctrl+I` 可同时选择各词所在的结构。离开编辑器后 `Alt+←/→` 仍用于整份复制。纯文本及大文件模式仍可用 `Ctrl+I` 转到行。语法覆盖及验收边界见[原生功能对照](../../docs/native-parity.md)；[语法组件许可证](vendor/NOTICE-syntax.txt)也可通过 `Compare --syntax-licenses` 查看。
 - 在 HTML 中，同一组按键支持脚本、样式、JSON、内联 `style` 和常见事件属性；例如在 `onclick="save(item)"` 的 `item` 上按 `Ctrl+I`，可以逐步扩到函数调用、属性值和 HTML 标签。关闭语法着色仍可使用。
 - 在 Markdown 中，`Ctrl+I` 可逐级选择强调、链接、行内代码和所在段落，方向键可按结构移动或扩选。围栏里的代码按原文选择，可继续扩大至完整围栏。
 - 在 Vue 单文件组件中，`Ctrl+I` 可逐级选择 `@click`、`:title`、`v-if` 等指令值中的表达式，也可从 `{{ … }}` 中的标识符扩大至调用、整处插值和外层模板。

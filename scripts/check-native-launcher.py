@@ -13,7 +13,7 @@ def main():
         env.pop(key, None)
     for option, status, stdout, stderr in [
         ("--help", 0, ("--diff", "--comparison-file", "--syntax-licenses"), ()),
-        ("--version", 0, ("CodeComparison Native ",), ()),
+        ("--version", 0, ("Compare ",), ()),
         ("--output", 1, (), ("--output requires a value",)),
     ]:
         result = subprocess.run(

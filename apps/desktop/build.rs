@@ -97,12 +97,12 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "CompanyName", "CodeComparison\0"
-            VALUE "FileDescription", "CodeComparison Native Preview\0"
+            VALUE "CompanyName", "Compare\0"
+            VALUE "FileDescription", "Compare\0"
             VALUE "FileVersion", "{version}\0"
-            VALUE "InternalName", "ccmp-native-preview\0"
-            VALUE "OriginalFilename", "ccmp-native-preview.exe\0"
-            VALUE "ProductName", "CodeComparison Native Preview\0"
+            VALUE "InternalName", "Compare\0"
+            VALUE "OriginalFilename", "Compare.exe\0"
+            VALUE "ProductName", "Compare\0"
             VALUE "ProductVersion", "{version}\0"
         END
     END
@@ -115,7 +115,7 @@ END
         ),
     )
     .expect("write Windows executable resource");
-    embed_resource::compile_for(resource, ["ccmp-native-preview"], embed_resource::NONE)
+    embed_resource::compile_for(resource, ["Compare"], embed_resource::NONE)
         .manifest_required()
         .expect("compile Windows executable icon and version information");
 }

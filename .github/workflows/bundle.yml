@@ -3,7 +3,11 @@ name: Bundle native desktop
 on:
   workflow_dispatch:
   push:
+    branches: [main, master]
     tags: ["v*"]
+
+permissions:
+  contents: read
 
 jobs:
   bundle:
@@ -11,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [windows-2022, ubuntu-24.04, macos-15]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -22,14 +26,14 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig1-dev libfreetype-dev liblzma-dev
+          sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig1-dev libfreetype-dev liblzma-dev dpkg-dev
       - name: Build native desktop
-        run: cargo build --manifest-path apps/desktop/Cargo.toml --release --locked --bin ccmp-native-preview
+        run: cargo build --manifest-path apps/desktop/Cargo.toml --release --locked --bin Compare
       - name: Package Windows executable and installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $exe = 'apps/desktop/target/release/ccmp-native-preview.exe'
+          $exe = 'apps/desktop/target/release/Compare.exe'
           python scripts/check-native-launcher.py $exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $compiler = Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'
@@ -39,17 +43,14 @@ jobs:
           }
           $installer = & ./apps/desktop/packaging/windows/pack.ps1 -Executable $exe -MakeNsis $compiler
           New-Item -ItemType Directory -Path dist | Out-Null
-          Copy-Item $exe dist/CodeComparison.exe
+          Copy-Item $exe dist/Compare.exe
           Copy-Item $installer dist/
-      - name: Package Unix executable with executable permissions
+      - name: Package and test Unix portable and installer
         if: runner.os != 'Windows'
-        run: |
-          python3 scripts/check-native-launcher.py apps/desktop/target/release/ccmp-native-preview
-          mkdir dist
-          tar -czf "dist/CodeComparison-${RUNNER_OS}.tar.gz" -C apps/desktop/target/release ccmp-native-preview
+        run: bash apps/desktop/packaging/package-unix.sh apps/desktop/target/release/Compare dist
       - uses: actions/upload-artifact@v4
         with:
-          name: codecomparison-${{ matrix.os }}
+          name: Compare-${{ runner.os }}-${{ runner.arch }}
           path: dist/*
           if-no-files-found: error
           retention-days: 7

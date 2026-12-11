@@ -429,7 +429,7 @@ def run(executable, output):
                                         helpers["recent_paths"](items[0]) == [copy, right])
             if kind == "tabs":
                 assert other_right.read_bytes() == other_bytes
-            app.close_main_window("CodeComparison")
+            app.close_main_window("Compare")
             assert app.wait(5000) == 0 and not app.process_ids()
         assert right.read_bytes() == right_bytes
         reports[kind] = {"report": str(report), "frame": pair["frame"],

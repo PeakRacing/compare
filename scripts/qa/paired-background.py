@@ -125,8 +125,8 @@ def tick_ms(start, end):
     return (end - start) / 1_000_000
 
 
-def close_cleanly(process):
-    process.close_main_window("CodeComparison")
+def close_cleanly(process, title):
+    process.close_main_window(title)
     if process.wait(8000) != 0:
         raise RuntimeError(f"PID {process.pid} failed normal shutdown")
     await_reclaimed(process)
@@ -183,7 +183,7 @@ def run_session(arm, exe, profile, environment, workload, *, memory, interaction
             await_reclaimed(process)
             result["test_processes_reclaimed"] = True
         else:
-            close_cleanly(process)
+            close_cleanly(process, "Compare" if arm == "native" else "CodeComparison")
             result["normal_shutdown"] = True
         return result
 

@@ -114,7 +114,7 @@ impl Workbench {
                                     .text_color(p.teal),
                             ),
                     )
-                    .when(show_brand, |brand| brand.child("CodeComparison")),
+                    .when(show_brand, |brand| brand.child("Compare")),
             )
             .child(self.chrome_control(self.compare_menu(cx), 6))
             .child(self.chrome_control(self.recent_menu(cx), 7))

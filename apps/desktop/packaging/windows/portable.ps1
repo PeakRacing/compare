@@ -9,14 +9,14 @@ $exe = Get-Item -LiteralPath $Executable
 if ($exe.PSIsContainer -or $exe.Extension -ne '.exe') { throw 'Pass a native Windows executable.' }
 . (Join-Path $PSScriptRoot 'validate-payload.ps1')
 Assert-X64Gui $exe.FullName
-if ($exe.VersionInfo.ProductName -ne 'CodeComparison Native Preview') {
+if ($exe.VersionInfo.ProductName -ne 'Compare') {
     throw 'Build the native Windows release before creating the portable executable.'
 }
 $version = $exe.VersionInfo.ProductVersion
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'The executable must have a release version.' }
 
 $output = New-Item -ItemType Directory -Path $OutputDirectory -Force
-$name = "CodeComparison-Native-$version-x64-portable"
+$name = "Compare"
 $portable = Join-Path $output.FullName "$name.exe"
 $hash = (Get-FileHash -LiteralPath $exe.FullName).Hash
 if (Test-Path -LiteralPath $portable) {

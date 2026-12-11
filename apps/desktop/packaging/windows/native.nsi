@@ -7,10 +7,12 @@ RequestExecutionLevel user
 !include "LogicLib.nsh"
 !include "WordFunc.nsh"
 !include "x64.nsh"
+!include "Win\COM.nsh"
 
-!define PRODUCT "CodeComparison Native Preview"
+!define PRODUCT "Compare"
 !define PRODUCT_ID "dev.codecomparison.native.preview"
-!define APP "ccmp-native-preview.exe"
+!define APP "Compare.exe"
+!define LEGACY_APP "ccmp-native-preview.exe"
 !define UNINSTALLER "ccmp-native-uninstall.exe"
 !define MARKER ".ccmp-native-install.ini"
 !define STAGING ".ccmp-native-staging"
@@ -71,8 +73,8 @@ LangString RequiresX64 ${LANG_ENGLISH} "This package requires 64-bit Windows."
 LangString RequiresX64 ${LANG_SIMPCHINESE} "此安装包需要 64 位 Windows。"
 LangString WrongLocation ${LANG_ENGLISH} "Use the existing installation folder, or uninstall the existing preview first."
 LangString WrongLocation ${LANG_SIMPCHINESE} "请使用现有安装目录，或先卸载现有的原生预览版。"
-LangString NotOwned ${LANG_ENGLISH} "The installation files here do not belong to CodeComparison Native Preview. Choose another folder."
-LangString NotOwned ${LANG_SIMPCHINESE} "此目录中的安装文件不属于 CodeComparison 原生预览版，请选择其他目录。"
+LangString NotOwned ${LANG_ENGLISH} "The installation files here do not belong to Compare. Choose another folder."
+LangString NotOwned ${LANG_SIMPCHINESE} "此目录中的安装文件不属于 Compare，请选择其他目录。"
 LangString NewerInstalled ${LANG_ENGLISH} "A newer preview is installed. Uninstall it before installing an older version."
 LangString NewerInstalled ${LANG_SIMPCHINESE} "此目录已安装较新的原生预览版，请先卸载再安装旧版本。"
 LangString Unavailable ${LANG_ENGLISH} "The installation directory is not writable or another setup is using it."
@@ -83,6 +85,7 @@ LangString RestoreFailed ${LANG_ENGLISH} "Setup stopped. The original files are 
 LangString RestoreFailed ${LANG_SIMPCHINESE} "安装操作已停止。原文件保留在暂存目录中，可供恢复。"
 
 Var Stage
+Var LegacyInstall
 Var PriorVersion
 !ifdef CCMP_REGISTER_INSTALLATION
     Var Registered
@@ -156,11 +159,11 @@ FunctionEnd
     ${EndIf}
 !macroend
 
-!macro CheckAppIdle
-    ${If} ${FileExists} "$INSTDIR\${APP}"
+!macro CheckAppIdle file
+    ${If} ${FileExists} "$INSTDIR\${file}"
         StrCpy $Attempt 0
         ${Do}
-            System::Call 'kernel32::CreateFileW(w "$INSTDIR\${APP}", i 0xC0000000, i 0, p 0, i 3, i 0x80, p 0) p .r0'
+            System::Call 'kernel32::CreateFileW(w "$INSTDIR\${file}", i 0xC0000000, i 0, p 0, i 3, i 0x80, p 0) p .r0'
             ${If} $0 != -1
                 System::Call 'kernel32::CloseHandle(p r0)'
                 ${ExitDo}
@@ -240,6 +243,7 @@ FunctionEnd
     !insertmacro RemoveStageFile "new-${APP}"
     !insertmacro RemoveStageFile "new-${UNINSTALLER}"
     !insertmacro RemoveStageFile "new-${MARKER}"
+    !insertmacro RemoveStageFile "old-${LEGACY_APP}"
     !insertmacro RemoveStageFile "old-${APP}"
     !insertmacro RemoveStageFile "old-${UNINSTALLER}"
     !insertmacro RemoveStageFile "old-${MARKER}"
@@ -257,6 +261,7 @@ FunctionEnd
     !insertmacro Restore "${MARKER}" $PublishedMarker
     !insertmacro Restore "${UNINSTALLER}" $PublishedUninstaller
     !insertmacro Restore "${APP}" $PublishedApp
+    !insertmacro Restore "${LEGACY_APP}" 0
     !ifdef CCMP_REGISTER_INSTALLATION
         !if "${uninstall}" == "1"
             ${If} $ShortcutBackup != ""
@@ -275,9 +280,32 @@ FunctionEnd
     !insertmacro Fail "$(BusyFiles)"
 !macroend
 
+!ifdef CCMP_REGISTER_INSTALLATION
+Function RemoveLegacyShortcut
+    StrCpy $3 "${CCMP_PROGRAMS}\CodeComparison Native Preview.lnk"
+    !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r0 ""
+    ${If} $0 P<> 0
+        ${IUnknown::QueryInterface} $0 '("${IID_IPersistFile}",.r1)'
+        ${If} $1 P<> 0
+            ${IPersistFile::Load} $1 '("$3",0).r2'
+            ${If} $2 == 0
+                ${IShellLink::GetPath} $0 '(.r4,${NSIS_MAX_STRLEN},0,4).r2'
+                ${If} $2 == 0
+                ${AndIf} $4 == "$INSTDIR\${LEGACY_APP}"
+                    Delete "$3"
+                ${EndIf}
+            ${EndIf}
+            ${IUnknown::Release} $1 ""
+        ${EndIf}
+        ${IUnknown::Release} $0 ""
+    ${EndIf}
+FunctionEnd
+!endif
+
 Section "Install"
     !insertmacro VerifyRegistration
     !insertmacro OpenStage
+    StrCpy $LegacyInstall 0
     StrCpy $PriorVersion ""
     ${If} ${FileExists} "$INSTDIR\${MARKER}"
         ReadINIStr $0 "$INSTDIR\${MARKER}" "Package" "Id"
@@ -286,6 +314,13 @@ Section "Install"
         StrCmp $PriorVersion "" not_owned
         ${VersionCompare} "$PriorVersion" "${CCMP_VERSION}" $0
         StrCmp $0 "1" downgrade
+        ReadINIStr $0 "$INSTDIR\${MARKER}" "Package" "Executable"
+        ${If} $0 == ""
+            StrCpy $LegacyInstall 1
+            ${If} ${FileExists} "$INSTDIR\${APP}"
+                Goto not_owned
+            ${EndIf}
+        ${EndIf}
     ${ElseIf} ${FileExists} "$INSTDIR\${APP}"
     ${OrIf} ${FileExists} "$INSTDIR\${UNINSTALLER}"
         Goto not_owned
@@ -304,7 +339,13 @@ Section "Install"
     IfErrors rollback
     WriteINIStr "$Stage\new-${MARKER}" "Package" "Version" "${CCMP_VERSION}"
     IfErrors rollback
-    !insertmacro CheckAppIdle
+    WriteINIStr "$Stage\new-${MARKER}" "Package" "Executable" "${APP}"
+    IfErrors rollback
+    ${If} $LegacyInstall == 1
+        !insertmacro CheckAppIdle "${LEGACY_APP}"
+        !insertmacro Backup "${LEGACY_APP}"
+    ${EndIf}
+    !insertmacro CheckAppIdle "${APP}"
     !insertmacro Backup "${APP}"
     !insertmacro Backup "${UNINSTALLER}"
     !insertmacro Backup "${MARKER}"
@@ -327,6 +368,7 @@ Section "Install"
         SetOutPath "$INSTDIR"
         ${If} $Registered == ""
         ${OrIf} $PriorVersion == ""
+        ${OrIf} $LegacyInstall == 1
             ; Create the first shortcut without replacing a file that another
             ; application or the user already placed in the Start menu.
             InitPluginsDir
@@ -339,6 +381,12 @@ Section "Install"
             IfErrors registration_failed
         ${EndIf}
     !endif
+    !ifdef CCMP_REGISTER_INSTALLATION
+        ${If} $LegacyInstall == 1
+        ${AndIf} $Registered != ""
+            Call RemoveLegacyShortcut
+        ${EndIf}
+    !endif
     !insertmacro CleanStage
     SetErrorLevel 0
     Goto done
@@ -349,6 +397,10 @@ registration_failed:
         DeleteRegKey HKCU "${REGKEY}"
     ${ElseIf} $PriorVersion != ""
         WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "$PriorVersion"
+        ${If} $LegacyInstall == 1
+            WriteRegStr HKCU "${REGKEY}" "DisplayName" "CodeComparison Native Preview"
+            WriteRegStr HKCU "${REGKEY}" "DisplayIcon" '"$INSTDIR\${LEGACY_APP}",0'
+        ${EndIf}
     ${EndIf}
 !endif
 rollback:
@@ -376,7 +428,7 @@ Section "Uninstall"
     !ifdef CCMP_REGISTER_INSTALLATION
         StrCpy $ShortcutBackup ""
     !endif
-    !insertmacro CheckAppIdle
+    !insertmacro CheckAppIdle "${APP}"
     !insertmacro Backup "${APP}"
     !insertmacro Backup "${UNINSTALLER}"
     !insertmacro Backup "${MARKER}"

@@ -1,6 +1,6 @@
-# CodeComparison
+# Compare
 
-CodeComparison is a native Rust desktop diff and merge tool built with GPUI.
+Compare is a native Rust desktop diff and merge tool built with GPUI.
 The desktop app and CLI use shared Rust comparison and file services.
 
 - Compare and edit text side by side, or resolve a three-way merge. Each pane
@@ -20,7 +20,7 @@ The desktop app and CLI use shared Rust comparison and file services.
 - Drop files on the start screen or reopen a recent comparison. Keep
   multiple workspaces open, save or load Meld `.meldcmp` files, and use the
   English or 简体中文 interface in system, light or dark mode.
-  Text and merge sessions saved by CodeComparison remember each pane's chosen
+  Text and merge sessions saved by Compare remember each pane's chosen
   decoder. Panes set to automatic detect the encoding again when reopened.
 
 ## Build and run
@@ -31,14 +31,23 @@ verified with Rust 1.99.1. From the repository root:
 
 ```powershell
 cargo build --locked --release --manifest-path apps/desktop/Cargo.toml
-& .\apps\desktop\target\release\ccmp-native-preview.exe
+& .\apps\desktop\target\release\Compare.exe
 cargo test --locked --workspace
 cargo test --locked --release --manifest-path apps/desktop/Cargo.toml
 ```
 
-The Bundle workflow builds the native application. Windows artifacts contain
-the standalone EXE and NSIS installer. Linux and macOS artifacts contain the
-native executable. See the [desktop build instructions](apps/desktop/README.md),
+The **Bundle native desktop** workflow builds both formats on pushes to main or
+master, version tags and manual runs. Download the artifact for your platform
+from the workflow run.
+
+| Platform | Portable | Installer |
+| --- | --- | --- |
+| Windows x64 | `Compare.exe` | NSIS setup EXE |
+| Ubuntu 24.04 x64 | `.tar.gz` with the executable (requires compatible system libraries) | Debian package (`.deb`) |
+| macOS ARM64 | ZIP containing `Compare.app` | Installer package (`.pkg`) |
+
+The macOS app uses an ad-hoc signature. The packages are not notarized.
+See the [desktop build instructions](apps/desktop/README.md),
 [acceptance results](docs/native-parity.md) and [benchmarks](docs/perf.md).
 The retired Tauri implementation is preserved in commit `6d8b977`.
 
@@ -65,16 +74,16 @@ The merged file uses UTF-8 and LF. A decoding error leaves an existing output fi
 The desktop executable accepts grouped comparisons and relative file paths.
 Run the executable with `--help` (or `-h`) to print its launch options, or
 with `--version` to print its version. These standalone commands exit immediately.
-In Windows PowerShell, use `.\ccmp-native-preview.exe --help | Out-Host` to display
+In Windows PowerShell, use `.\Compare.exe --help | Out-Host` to display
 the GUI executable's standard output in the terminal.
-For example, `ccmp-native-preview --auto-merge --output=result.txt -- local.txt base.txt remote.txt`
+For example, `Compare --auto-merge --output=result.txt -- local.txt base.txt remote.txt`
 writes the three-way merge to `result.txt`. Short options can carry their value
 in the same argument, as in `-LBase` and `-oresult.txt`. Place `--` before filenames such
 as `--diff` or `@blank` to open them literally. [Desktop CLI coverage](docs/parity.md)
 
 In the desktop app, `-a` (or `--auto-compare`) on a folder group also
 opens the differing regular files that have counterparts. For example,
-`ccmp-native-preview -a left-dir right-dir --diff before.txt after.txt`
+`Compare -a left-dir right-dir --diff before.txt after.txt`
 opens the folder comparison, its file tabs, then the final text comparison.
 
 ## License

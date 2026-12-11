@@ -5,6 +5,10 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
 
+[[bin]]
+name = "Compare"
+path = "src/main.rs"
+
 [workspace]
 resolver = "3"
 exclude = ["vendor/gpui-kit-0.9.1", "vendor/gpui-pre-windows-0.3.12"]
@@ -30,7 +34,7 @@ syntect = { version = "=5.3.0", default-features = false, features = ["parsing"]
 # Includes PowerShell rules, which need the Oniguruma regex backend.
 two-face = { version = "=0.4.5", default-features = false, features = ["syntect-onig"] }
 unicode-segmentation = "=1.13.3"
-unicode-properties = { version = "=0.1.5", default-features = false, features = ["general-category"] }
+unicode-properties = { version = "=0.1.4", default-features = false, features = ["general-category"] }
 # Full parses run on structure commands. Enter inspects a bounded excerpt.
 tree-sitter = "=0.26.13"
 tree-sitter-language = "0.1"

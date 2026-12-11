@@ -252,7 +252,7 @@ def run(executable, output, system_dpi=None):
             with app.launch(command, cwd=directory, environment=env) as inspector:
                 if inspector.wait(26000) != 0:
                     raise RuntimeError(f"{case} workbench verification failed. See {report}")
-            app.close_main_window("CodeComparison")
+            app.close_main_window("Compare")
             assert app.wait(5000) == 0 and not app.process_ids()
         cases.append({"case": case, "opening_frame": pair["frame"], "projected": True,
                       "checks": json.loads(report.read_text(encoding="utf-8")), "normal_exit": True})

@@ -1459,34 +1459,15 @@ fn help_body(p: Palette) -> Div {
             .flex()
             .flex_col()
             .gap_2()
-            .child(div().font_semibold().child(trf!(
-                "CodeComparison 原生版 {}",
-                "CodeComparison Native {}",
-                env!("CARGO_PKG_VERSION")
-            )))
-            .child(div().text_xs().text_color(p.muted).child(tr!(
-                "使用 Rust 和 GPUI 构建的文件、目录比较工具，支持三方合并。",
-                "A file and folder comparison tool with three-way merge, built with Rust and GPUI."
-            )))
-            .child(div().text_xs().text_color(p.muted).child(tr!(
-                "采用 MIT 或 Apache-2.0 许可证。Meld 3.99 仅作为操作行为参考。",
-                "Licensed under MIT OR Apache-2.0. Meld 3.99 was used as a behavioural reference."
-            )))
             .child(
-                div().flex().child(
-                    action(
-                        "copy-syntax-licenses",
-                        tr!("复制语法组件许可证", "Copy syntax component licenses"),
-                        true,
-                    )
-                    .ghost()
-                    .on_click(|_, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(
-                            crate::SYNTAX_NOTICES.to_owned(),
-                        ));
-                    }),
-                ),
+                div()
+                    .font_semibold()
+                    .child(format!("Compare {}", env!("CARGO_PKG_VERSION"))),
             )
+            .child(div().text_xs().text_color(p.muted).child(tr!(
+                "比较文件和文件夹，或合并三份文本。",
+                "Compare files and folders, or merge three text files."
+            )))
             .child(
                 div()
                     .pt_2()

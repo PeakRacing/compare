@@ -2440,7 +2440,7 @@ fn main() -> std::process::ExitCode {
         return std::process::ExitCode::SUCCESS;
     }
     if first.as_deref().is_some_and(|arg| arg == "--version") && args.peek().is_none() {
-        println!("CodeComparison Native {}", env!("CARGO_PKG_VERSION"));
+        println!("Compare {}", env!("CARGO_PKG_VERSION"));
         return std::process::ExitCode::SUCCESS;
     }
     if first
@@ -2454,7 +2454,7 @@ fn main() -> std::process::ExitCode {
     let mut launch = match ccmp_config::build_os_launch_spec(first.into_iter().chain(args)) {
         Ok(launch) => launch,
         Err(error) => {
-            eprintln!("CodeComparison: {error}");
+            eprintln!("Compare: {error}");
             return std::process::ExitCode::FAILURE;
         }
     };
@@ -2465,7 +2465,7 @@ fn main() -> std::process::ExitCode {
     let qa = match workbench::windows_qa::BackgroundQa::from_env() {
         Ok(qa) => qa,
         Err(error) => {
-            eprintln!("CodeComparison QA: {error}");
+            eprintln!("Compare QA: {error}");
             return std::process::ExitCode::FAILURE;
         }
     };
@@ -2493,7 +2493,7 @@ fn main() -> std::process::ExitCode {
         Ok(instance::Instance::Primary(inbox)) => inbox,
         Ok(instance::Instance::Forwarded) => return std::process::ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("CodeComparison: cannot hand off launch: {error}");
+            eprintln!("Compare: cannot hand off launch: {error}");
             return std::process::ExitCode::FAILURE;
         }
     };
@@ -2515,7 +2515,7 @@ fn main() -> std::process::ExitCode {
                 window_bounds: Some(settings.bounds(cx)),
                 window_min_size: Some(size(px(640.), px(420.))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("CodeComparison".into()),
+                    title: Some("Compare".into()),
                     ..Default::default()
                 }),
                 ..Default::default()

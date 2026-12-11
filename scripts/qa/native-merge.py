@@ -198,7 +198,7 @@ def run(executable, output):
         with app.launch(command, cwd=profile, environment=environment) as inspector:
             if inspector.wait(90000) != 0:
                 raise RuntimeError(f"Three-pane merge verification failed. See {checks}")
-        app.close_main_window("CodeComparison")
+        app.close_main_window("Compare")
         assert app.wait(5000) == 0 and not app.process_ids()
 
     assert qa["sha256"](settings) == settings_digest

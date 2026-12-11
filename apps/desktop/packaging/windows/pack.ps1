@@ -37,7 +37,7 @@ function Resolve-BuildDirectory([string]$Path) {
 . (Join-Path $PSScriptRoot 'validate-payload.ps1')
 
 if (!$Executable) {
-    $Executable = Join-Path $prototype 'target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe'
+    $Executable = Join-Path $prototype 'target/x86_64-pc-windows-msvc/release/Compare.exe'
 }
 $exe = (Get-Item -LiteralPath $Executable).FullName
 Assert-X64Gui $exe
@@ -59,7 +59,7 @@ if ($TestVersion) {
 }
 if (!$isolated) {
     $resource = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
-    if ($resource.ProductName -ne 'CodeComparison Native Preview' -or $resource.ProductVersion -ne $version) {
+    if ($resource.ProductName -ne 'Compare' -or $resource.ProductVersion -ne $version) {
         throw "Build the native release with Windows resources before packaging version $version."
     }
 }
@@ -77,7 +77,7 @@ if (!$MakeNsis) { throw 'Pass -MakeNsis with the path to the NSIS 3 compiler.' }
 $compiler = (Get-Item -LiteralPath $MakeNsis).FullName
 $targetDir = Resolve-BuildDirectory $OutputDirectory
 $suffix = if ($TestRegistrationId) { 'registration-qa' } elseif ($isolated) { 'file-qa' } else { 'setup' }
-$setup = Join-Path $targetDir "CodeComparison-Native-$version-x64-$suffix.exe"
+$setup = Join-Path $targetDir "Compare-$version-x64-$suffix.exe"
 if ((Test-Path -LiteralPath $targetDir) -and (Get-ChildItem -LiteralPath $targetDir -Force | Select-Object -First 1)) {
     throw 'Choose a fresh package output directory.'
 }

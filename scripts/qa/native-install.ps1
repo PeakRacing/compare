@@ -15,7 +15,7 @@ $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).ProviderPa
 $prototype = Join-Path $repo 'apps/desktop'
 $packer = Join-Path $prototype 'packaging/windows/pack.ps1'
 if (!$Executable) {
-    $Executable = Join-Path $prototype 'target/x86_64-pc-windows-msvc/release/ccmp-native-preview.exe'
+    $Executable = Join-Path $prototype 'target/x86_64-pc-windows-msvc/release/Compare.exe'
 }
 $old = (Get-Item -LiteralPath $PreviousExecutable).FullName
 $new = (Get-Item -LiteralPath $Executable).FullName
@@ -23,7 +23,7 @@ $oldHash = (Get-FileHash -LiteralPath $old).Hash
 $newHash = (Get-FileHash -LiteralPath $new).Hash
 if ($oldHash -eq $newHash) { throw 'Choose two distinct native x64 release payloads.' }
 $resource = [Diagnostics.FileVersionInfo]::GetVersionInfo($new)
-if ($resource.ProductName -ne 'CodeComparison Native Preview' -or $resource.ProductVersion -notmatch '^\d+\.\d+\.\d+$') {
+if ($resource.ProductName -ne 'Compare' -or $resource.ProductVersion -notmatch '^\d+\.\d+\.\d+$') {
     throw 'The current payload must be a native release with version resources.'
 }
 $newVersion = $resource.ProductVersion
@@ -34,7 +34,7 @@ $qaRoot = Join-Path $repo ('.tmp/qa-native-parity/native-install-' + $qaId)
 $install = Join-Path $qaRoot '隔离 安装目录'
 $decoy = Join-Path $qaRoot 'must not install here'
 $programs = Join-Path $qaRoot 'Start Menu'
-$shortcut = Join-Path $programs 'CodeComparison Native Preview.lnk'
+$shortcut = Join-Path $programs 'Compare.lnk'
 $registrationKey = "Software\CodeComparisonNativeSetupQA-$qaId"
 $registry = $null
 $qaParameters = @{ MakeNsis = $MakeNsis; TestDirectory = $install }
@@ -42,7 +42,7 @@ if ($WithRegistration) {
     $qaParameters.TestRegistrationId = $qaId
 }
 
-$app = Join-Path $install 'ccmp-native-preview.exe'
+$app = Join-Path $install 'Compare.exe'
 $uninstaller = Join-Path $install 'ccmp-native-uninstall.exe'
 $marker = Join-Path $install '.ccmp-native-install.ini'
 $stage = Join-Path $install '.ccmp-native-staging'
@@ -118,7 +118,7 @@ function Check-Registration([string]$ExpectedVersion) {
     if (!$entry) { throw 'The application entry is missing.' }
     try {
         $expected = @{
-            DisplayName = 'CodeComparison Native Preview'
+            DisplayName = 'Compare'
             DisplayVersion = $ExpectedVersion
             DisplayIcon = ('"{0}",0' -f $app)
             InstallLocation = $install
@@ -256,15 +256,42 @@ try {
     Check-Installation $oldHash $oldVersion
     $checks.Add('left an existing staging directory and its contents alone')
 
+    # Recreate the marker, payload name and Start menu entry used before the rename.
+    $legacyApp = Join-Path $install 'ccmp-native-preview.exe'
+    Move-Item -LiteralPath $app -Destination $legacyApp
+    $markerText = [IO.File]::ReadAllText($marker) -replace '(?im)^Executable=.*\r?\n?', ''
+    [IO.File]::WriteAllText($marker, $markerText, [Text.Encoding]::Unicode)
+    if ($WithRegistration) {
+        $legacyShortcut = Join-Path $programs 'CodeComparison Native Preview.lnk'
+        Remove-Item -LiteralPath $shortcut
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut($legacyShortcut)
+        $link.TargetPath = $legacyApp
+        $link.Save()
+        $key = $registry.OpenSubKey($registrationKey, $true)
+        try {
+            $key.SetValue('DisplayName', 'CodeComparison Native Preview')
+            $key.SetValue('DisplayIcon', ('"{0}",0' -f $legacyApp))
+        } finally { $key.Dispose() }
+    }
+    Set-Content -LiteralPath $app -Value 'user file at new executable path'
+    $collisionHash = (Get-FileHash $app).Hash
+    Expect-Exit $setupB '/S' 2
+    if ((Get-FileHash $app).Hash -ne $collisionHash -or (Get-FileHash $legacyApp).Hash -ne $oldHash) {
+        throw 'Legacy migration changed a file after detecting a name collision.'
+    }
+    Remove-Item -LiteralPath $app
     Expect-Exit $setupB '/S' 0
     Check-Installation $newHash $newVersion
     Expect-Exit $setupA '/S' 2
     Check-Installation $newHash $newVersion
-    $checks.Add('upgraded in place and refused to downgrade')
+    if ((Test-Path -LiteralPath $legacyApp) -or ($WithRegistration -and (Test-Path -LiteralPath $legacyShortcut))) {
+        throw 'Legacy program or shortcut was left behind after upgrade.'
+    }
+    $checks.Add('migrated the legacy executable and shortcut, protected name collisions and refused downgrade')
 
     $versionLog = Join-Path $qaRoot 'installed-version.txt'
     if ((Invoke-Hidden $app '--version' $versionLog) -ne 0 -or
-        (Get-Content -LiteralPath $versionLog -Raw).Trim() -ne "CodeComparison Native $newVersion") {
+        (Get-Content -LiteralPath $versionLog -Raw).Trim() -ne "Compare $newVersion") {
         throw 'The installed program did not return its expected version.'
     }
     $checks.Add('started the installed executable in its windowless version mode')

@@ -145,7 +145,7 @@ def check_saved_roots(executable, output, qa, focus, middle_directory):
             if helper.wait(30000) != 0:
                 raise RuntimeError(report.read_text(encoding="utf-8"))
         qa["wait_recents"](profile, app, lambda items: any(qa["recent_paths"](item) == roots for item in items))
-        app.close_main_window("CodeComparison")
+        app.close_main_window("Compare")
         assert app.wait(5000) == 0
     return dict(roots=list(map(str, roots)), **json.loads(report.read_text(encoding="utf-8")))
 
@@ -177,7 +177,7 @@ def run(executable, output):
         assert mark["frame"]["pid"] == app.pid
         assert [Path(p).resolve() for p in mark["pair"]["paths"]] == paths[:2]
         assert mark["pair"]["first_lines"] == first_lines[:2]
-        app.close_main_window("CodeComparison")
+        app.close_main_window("Compare")
         assert app.wait(5000) == 0 and not app.process_ids()
     mixed = [check_saved_roots(executable, output / name, qa, focus, directory)
              for name, directory in [("add-directory", True), ("add-archive", False)]]

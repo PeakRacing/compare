@@ -22,7 +22,7 @@ def main():
             if process.returncode or process.stderr:
                 parser.exit(1, f"{path.name} {option}: exit {process.returncode}, stderr {process.stderr!r}\n")
             if option == "--version":
-                assert re.fullmatch(rb"CodeComparison(?: Native)? \d+\.\d+\.\d+[^\s]*", process.stdout.strip()), process.stdout
+                assert re.fullmatch(rb"Compare \d+\.\d+\.\d+[^\s]*", process.stdout.strip()), process.stdout
             else:
                 assert all(flag in process.stdout for flag in
                            (b"Usage:", b"--diff", b"--auto-merge", b"--comparison-file", b"--auto-compare"))
@@ -43,7 +43,7 @@ def main():
             process = subprocess.run([executable, *arguments], capture_output=True, timeout=10)
             flag = arguments[-1].rstrip("=")
             assert process.returncode == 1 and not process.stdout, (arguments, process)
-            assert process.stderr.strip() == f"CodeComparison: {flag} requires a value".encode(), (arguments, process.stderr)
+            assert process.stderr.strip() == f"Compare: {flag} requires a value".encode(), (arguments, process.stderr)
             print(f"PASS {path.name} {arguments}")
 
 

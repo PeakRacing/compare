@@ -14,7 +14,7 @@ pub fn is_saved_comparison(path: &Path) -> bool {
 
 /// User-facing options shared by both interactive desktop launchers.
 pub const DESKTOP_USAGE: &str = "\
-Usage: <executable> [OPTIONS] [PATH ...] [--diff [OPTIONS] PATH ...]
+Usage: Compare [OPTIONS] [PATH ...] [--diff [OPTIONS] PATH ...]
 
 Open two files or directories to compare, three files to merge, or a repository.
   --diff                     Start another comparison group in a new tab
@@ -739,18 +739,24 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("中文.meldcmp");
         for continuation in ["\r", "\n", "\r\n"] {
-            let ini = format!(concat!(
-                "\u{feff}[Comparison]\rtype = File\r",
-                "uris = file:///samples/a;{}    file:///samples/b\r",
-                "# codecomparison-file-view: text\r",
-                "# codecomparison-decoders: GB2312;UTF-8\r",
-                "# codecomparison-labels: [\"左\",\"右\"]"
-            ), continuation);
+            let ini = format!(
+                concat!(
+                    "\u{feff}[Comparison]\rtype = File\r",
+                    "uris = file:///samples/a;{}    file:///samples/b\r",
+                    "# codecomparison-file-view: text\r",
+                    "# codecomparison-decoders: GB2312;UTF-8\r",
+                    "# codecomparison-labels: [\"左\",\"右\"]"
+                ),
+                continuation
+            );
             std::fs::write(&path, ini).unwrap();
             let saved = read_saved_comparison(&path).unwrap();
             assert_eq!(saved.paths, ["/samples/a", "/samples/b"]);
             assert_eq!(saved.file_view, Some(SavedFileView::Text));
-            assert_eq!(saved.encodings, [Some("GB2312".into()), Some("UTF-8".into())]);
+            assert_eq!(
+                saved.encodings,
+                [Some("GB2312".into()), Some("UTF-8".into())]
+            );
             assert_eq!(saved.labels, ["左", "右"]);
         }
     }

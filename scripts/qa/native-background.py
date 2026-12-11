@@ -224,7 +224,7 @@ def run_workflow(executable, root):
         assert [(item["kind"], recent_paths(item)) for item in recents] == expected_recent, recents
         assert recents[0]["labels"] == labels
         assert all("output" not in item and "autoMerge" not in item for item in recents)
-        process.close_main_window("CodeComparison")
+        process.close_main_window("Compare")
         assert process.wait(5000) == 0
     assert output.read_bytes() == expected_bytes
     assert all(sha256(path) == digest for path, digest in digests.items())

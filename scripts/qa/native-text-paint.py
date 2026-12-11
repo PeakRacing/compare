@@ -24,7 +24,7 @@ def capture(qa, executable, root, paths, projected, inline, theme, counts, requi
         assert result["pair"]["line_counts"] == counts
         with Image.open(profile / "pair.png") as image:
             frame = result["frame"]
-            dpi, percent = process.window_and_monitor_dpi("CodeComparison")
+            dpi, percent = process.window_and_monitor_dpi("Compare")
             metrics = dict(window_dpi=dpi, monitor_percent=percent, frame_scale=frame["scale"],
                            viewport=frame["viewport"], pixels=image.size)
             (profile / "physical-dpi.json").write_text(json.dumps(metrics), encoding="utf-8")
@@ -280,7 +280,7 @@ def check_tall_viewport(qa, executable, root, projected):
         with background_process([executable], cwd=profile, environment=env) as app:
             home = qa["read_marker"](profile, "home-ready", app)
             scale = home["scale"]
-            app.resize_main_window("CodeComparison", round(960 * scale), round(4040 * scale))
+            app.resize_main_window("Compare", round(960 * scale), round(4040 * scale))
             with app.launch([executable, *paths], cwd=profile, environment=env) as sender:
                 assert sender.wait(6000) == 0
             marker = qa["read_marker"](profile, "pair-ready", app)
