@@ -2056,7 +2056,32 @@ pub fn check_write_path(root: &Path, path: &Path) -> Result<(), FsError> {
         current.push(part);
         match fs::symlink_metadata(&current) {
             Ok(meta) if is_link(&meta) => return Err(FsError::Unsafe(current)),
-            Ok(_) => {}
+            Ok(_) => {
+                // A case-insensitive APFS lookup can still resolve a name that
+                // changed after the user confirmed the displayed destination.
+                #[cfg(target_os = "macos")]
+                {
+                    let parent = current.parent().expect("normal component has a parent");
+                    let entries = fs::read_dir(parent).map_err(|source| FsError::Read {
+                        path: parent.to_owned(),
+                        source,
+                    })?;
+                    let mut found = false;
+                    for entry in entries {
+                        let entry = entry.map_err(|source| FsError::Read {
+                            path: parent.to_owned(),
+                            source,
+                        })?;
+                        if entry.file_name() == part {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if !found {
+                        return Err(FsError::Unsafe(current));
+                    }
+                }
+            }
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
             Err(source) => {
                 return Err(FsError::Read {
