@@ -8,7 +8,7 @@ fn exchanges_file_uris_with_installed_meld_gio() {
     #[cfg(windows)]
     let gio_dir = std::env::var_os("CCMP_MELD_GIO_DIR").expect("set CCMP_MELD_GIO_DIR");
     #[cfg(target_os = "linux")]
-    let gio_dir = "";
+    let gio_dir = std::ffi::OsString::new();
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
     let paths = ["样本 ;#%.txt", "样本 ;#%.txt."].map(|name| root.join(name));

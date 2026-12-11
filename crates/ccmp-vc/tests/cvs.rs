@@ -30,16 +30,18 @@ fn create_checkouts(base: &Path) {
         assert!(out.status.success());
         String::from_utf8(out.stdout).unwrap().trim_end().to_owned()
     };
+    #[cfg(windows)]
+    let repo = repo.as_str();
     #[cfg(not(windows))]
     let repo = repo.to_str().unwrap();
-    cvs(base, &["-d", &repo, "init"]);
+    cvs(base, &["-d", repo, "init"]);
     fs::write(source.join("incoming"), "old\n").unwrap();
     cvs(
         &source,
-        &["-d", &repo, "import", "-m", "base", "mod", "VENDOR", "v1"],
+        &["-d", repo, "import", "-m", "base", "mod", "VENDOR", "v1"],
     );
     for name in ["first", "second"] {
-        cvs(base, &["-d", &repo, "checkout", "-d", name, "mod"]);
+        cvs(base, &["-d", repo, "checkout", "-d", name, "mod"]);
     }
 }
 
