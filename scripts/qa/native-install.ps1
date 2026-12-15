@@ -137,16 +137,31 @@ function Check-Registration([string]$ExpectedVersion) {
         $entry.Dispose()
     }
     if (!(Test-Path -LiteralPath $shortcut -PathType Leaf)) { throw 'The Start menu shortcut is missing.' }
-    $shell = New-Object -ComObject WScript.Shell
-    $link = $null
+    $link = Get-InstallShortcut $shortcut
+    if ($link.Path -ine $app -or $link.WorkingDirectory -ine $install) {
+        throw "Incorrect shortcut target '$($link.Path)' (expected '$app') or working directory '$($link.WorkingDirectory)' (expected '$install')."
+    }
+}
+
+# Shell automation exposes Unicode paths even on runners whose ANSI code page
+# cannot represent the installation directory. Never resolve or launch the link.
+function Get-InstallShortcut([string]$Path, [string]$NewTarget) {
+    $shell = New-Object -ComObject Shell.Application
+    $folder = $item = $link = $null
     try {
-        $link = $shell.CreateShortcut($shortcut)
-        if ($link.TargetPath -ine $app -or $link.WorkingDirectory -ine $install) {
-            throw 'The Start menu shortcut has the wrong target or working directory.'
+        $folder = $shell.NameSpace([IO.Path]::GetDirectoryName($Path))
+        $item = $folder.ParseName([IO.Path]::GetFileName($Path))
+        $link = $item.GetLink
+        if ($NewTarget) {
+            $link.Path = $NewTarget
+            $link.Save($Path)
+        } else {
+            [pscustomobject]@{ Path = $link.Path; WorkingDirectory = $link.WorkingDirectory }
         }
     } finally {
-        if ($link) { $null = [Runtime.InteropServices.Marshal]::ReleaseComObject($link) }
-        $null = [Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
+        foreach ($object in @($link, $item, $folder, $shell)) {
+            if ($object) { $null = [Runtime.InteropServices.Marshal]::ReleaseComObject($object) }
+        }
     }
 }
 
@@ -263,10 +278,8 @@ try {
     [IO.File]::WriteAllText($marker, $markerText, [Text.Encoding]::Unicode)
     if ($WithRegistration) {
         $legacyShortcut = Join-Path $programs 'CodeComparison Native Preview.lnk'
-        Remove-Item -LiteralPath $shortcut
-        $link = (New-Object -ComObject WScript.Shell).CreateShortcut($legacyShortcut)
-        $link.TargetPath = $legacyApp
-        $link.Save()
+        Move-Item -LiteralPath $shortcut -Destination $legacyShortcut
+        Get-InstallShortcut $legacyShortcut -NewTarget $legacyApp
         $key = $registry.OpenSubKey($registrationKey, $true)
         try {
             $key.SetValue('DisplayName', 'CodeComparison Native Preview')
