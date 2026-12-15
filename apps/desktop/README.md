@@ -1,12 +1,13 @@
 # Compare 原生工作区
 
-这是项目的 GPUI 原生桌面应用，包含文本、三方合并、十六进制、目录与归档、图片和版本库工作区。它使用 GPUI Kit 0.9.1 和默认后端 gpui-pre 0.3.12。文件读写和比较由共享 Rust 服务提供；Windows 默认发布便携程序与 NSIS 安装包。当前覆盖范围见[原生功能对照](../../docs/native-parity.md)，早期双栏测量保留在 [Windows 双栏验证记录](../../docs/qa-native-prototype.md)。
+这是项目的 GPUI 原生桌面应用，包含文本、三方合并、十六进制、目录与归档、图片和版本库工作区。它使用 GPUI Kit 1.0.0 和 GPUI 0.3.0。文件读写和比较由共享 Rust 服务提供；Windows 默认发布便携程序与 NSIS 安装包。当前覆盖范围见[原生功能对照](../../docs/native-parity.md)，早期双栏测量保留在 [Windows 双栏验证记录](../../docs/qa-native-prototype.md)。
 
 ## 构建与回归
 
-在仓库根目录运行。已用 Rust 1.99.1 MSVC 验证。Release 需要 MSVC C++ 构建工具及带 `fxc.exe` 和 `rc.exe` 的 Windows SDK。GPUI Kit 和 Windows 后端的两个[发布源码包](vendor/README.md)已放入原型，其余依赖由 `Cargo.lock` 固定，第一次获取时仍需访问 Cargo 依赖源。
+在仓库根目录运行。仓库通过 rust-toolchain.toml 固定 Rust 1.100.1，Windows 使用 MSVC。Release 需要 MSVC C++ 构建工具及带 `fxc.exe` 和 `rc.exe` 的 Windows SDK。GPUI Kit 和平台后端从 crates.io 获取，版本由 `Cargo.lock` 固定，第一次获取时仍需访问 Cargo 依赖源。
 
 ```powershell
+$env:RUST_MIN_STACK = '33554432'
 cargo fetch --locked --target x86_64-pc-windows-msvc --manifest-path apps/desktop/Cargo.toml
 cargo tree --locked --manifest-path apps/desktop/Cargo.toml --target x86_64-pc-windows-msvc -e normal
 cargo test --locked --release --manifest-path apps/desktop/Cargo.toml --target x86_64-pc-windows-msvc
@@ -14,7 +15,7 @@ cargo test --locked --release --manifest-path apps/desktop/Cargo.toml --target x
 cargo build --locked --release --manifest-path apps/desktop/Cargo.toml --target x86_64-pc-windows-msvc
 ```
 
-若 PowerShell 没有找到 Cargo，默认安装下可用 `& (Join-Path $env:USERPROFILE '.cargo\bin\rustup.exe') run stable cargo` 替代。在依赖缓存齐全后，可加 `--offline`。依赖树应包含 `gpui-kit 0.9.1` 和 `gpui-pre 0.3.12`，没有 Tauri、WebView2 和 GPUI Fast。
+若 PowerShell 没有找到 Cargo，默认安装下可用 `& (Join-Path $env:USERPROFILE '.cargo\bin\rustup.exe') run 1.100.1 cargo` 替代。在依赖缓存齐全后，可加 `--offline`。依赖树应包含 `gpui-kit 1.0.0` 和 `gpui 0.3.0`，没有 Tauri、WebView2 和 GPUI Fast。
 
 界面测试通过固定版 GPUI 的无窗平台运行。覆盖编辑、搜索多选、撤销、保存、标签、目录复制、二进制识别、图片、三方合并、Git 冲突、偏好恢复、语言切换和差异概览跳转。另以真实 Windows 子进程验证二次启动参数。写入只发生在临时样本中。系统文件选择器、输入法窗口、缩放、前台聚焦和实窗显示需要单独验收。
 

@@ -289,7 +289,7 @@ mod tests {
         assert_eq!(selected(&h, cx), punct..text.find(" 尾").unwrap());
         h.press(cx, LEFT);
         assert_eq!(selected(&h, cx), punct..punct);
-        h.update(cx, |view, _, cx| view.toggle_lock(Side::Left, cx));
+        h.update(cx, |view, window, cx| view.toggle_lock(Side::Left, window, cx));
         h.press(cx, LEFT);
         assert_eq!(selected(&h, cx), "value".len().."value".len());
         h.assert_text(cx, Side::Left, text);

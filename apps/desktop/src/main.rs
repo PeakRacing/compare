@@ -152,10 +152,25 @@ struct CompareRules {
 
 enum ComparisonDiff {
     Pair(DiffResult, Overview, Option<Arc<aligned_view::Rows>>),
-    Merge(TripleDiff, Vec<usize>, Overview, Option<Arc<aligned_view::Rows>>),
+    Merge(
+        TripleDiff,
+        Vec<usize>,
+        Overview,
+        Option<Arc<aligned_view::Rows>>,
+    ),
+}
+
+struct EditorSurface {
+    editor: Entity<EditorState>,
+    inline: RangeDecorationCollection,
+    inline_ink: TextDecorationCollection,
+    line_marks: GutterDecorationCollection,
+    subscriptions: Vec<Subscription>,
 }
 
 struct Pane {
+    parked: Option<EditorSurface>,
+    listeners: Vec<Subscription>,
     editor: Entity<EditorState>,
     inline: RangeDecorationCollection,
     inline_ink: TextDecorationCollection,
@@ -169,6 +184,7 @@ struct Pane {
     syntax_view: Option<syntax::VisibleSyntax>,
     decoder: usize,
     committed: Rope,
+    has_native_history: bool,
     #[cfg(windows)]
     bidi_byte: Option<usize>,
     reloaded_from: Option<Rope>,
@@ -203,6 +219,80 @@ impl Pane {
         }
         self.caret = next;
         true
+    }
+
+    // GPUI 1.0 discards native undo/redo when an editor becomes read-only.
+    // Keep the editable entity alive while a temporary surface handles selection and copy.
+    fn sync_access(
+        &mut self,
+        display: TextPreferences,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let readonly = self.readonly();
+        let current = self.editor.read(cx);
+        if current.is_editable() != readonly {
+            return;
+        }
+        // Untouched files have no history to preserve. Keep the same editor
+        // and avoid copying a large document during a decoder change.
+        if !self.has_native_history && self.parked.is_none() {
+            self.editor
+                .update(cx, |state, cx| state.set_readonly(readonly, cx));
+            return;
+        }
+        let selections = current.selections();
+        // An inactive tab may never lay out its temporary surface.
+        let scroll = if current.visible_row_range().is_none()
+            && let Some(original) = &self.parked
+        {
+            original.editor.read(cx).scroll_offset()
+        } else {
+            current.scroll_offset()
+        };
+        let focused = current.focus_handle(cx).is_focused(window);
+        let mut next = if readonly {
+            let text = current.text().to_string();
+            let surface = Workspace::editor_surface(window, cx);
+            surface
+                .editor
+                .update(cx, |state, cx| state.set_value(text, window, cx));
+            surface
+        } else if let Some(surface) = self.parked.take() {
+            surface
+        } else {
+            self.editor
+                .update(cx, |state, cx| state.set_readonly(false, cx));
+            return;
+        };
+        std::mem::swap(&mut self.editor, &mut next.editor);
+        std::mem::swap(&mut self.inline, &mut next.inline);
+        std::mem::swap(&mut self.inline_ink, &mut next.inline_ink);
+        std::mem::swap(&mut self.line_marks, &mut next.line_marks);
+        std::mem::swap(&mut self.listeners, &mut next.subscriptions);
+        self.parked = readonly.then_some(next);
+        self.sync_marks = None;
+        self.syntax_name = None;
+        self.syntax_view = None;
+        self.editor.update(cx, |state, cx| {
+            state.set_soft_wrap(display.wrap, window, cx);
+            state.set_line_number(display.line_numbers, window, cx);
+            state.set_show_whitespaces(display.whitespace, window, cx);
+            state.set_tab_size(
+                TabSize {
+                    tab_size: display.tab_width.into(),
+                    hard_tabs: false,
+                },
+                cx,
+            );
+            state.set_selections(selections, cx);
+            state.set_scroll_offset(scroll, cx);
+            if focused {
+                state.focus(window, cx);
+            }
+        });
+        self.committed = self.editor.read(cx).text().clone();
+        self.sync_syntax(display, window, cx);
     }
 
     fn sync_syntax(
@@ -402,13 +492,96 @@ impl Workspace {
         Self::new_comparison(state, false, window, cx)
     }
 
+    fn editor_surface(window: &mut Window, cx: &mut Context<Self>) -> EditorSurface {
+        let mut subscriptions = Vec::new();
+        let editor = cx.new(|cx| {
+            let mut state = EditorState::new(window, cx)
+                .line_number(true)
+                .language(structure::newline::PLAIN)
+                .auto_close(false)
+                .smart_indent(false);
+            // The default guide path can overflow GPUI's vertex
+            // limit for deep indentation. Comparison still has
+            // the independent whitespace display option.
+            state.set_indent_guides(false, window, cx);
+            state.set_soft_wrap(false, window, cx);
+            state.set_tab_size(
+                TabSize {
+                    tab_size: TextPreferences::default().tab_width.into(),
+                    hard_tabs: false,
+                },
+                cx,
+            );
+            state.set_searchable(false, cx);
+            state.set_readonly(true, cx);
+            state
+        });
+        subscriptions.push(cx.subscribe_in(
+            &editor,
+            window,
+            |this, editor, event: &InputEditsEvent, window, cx| {
+                if let Some(side) = this.side_of_editor(editor.entity_id()) {
+                    this.on_edits(side, event, window, cx);
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            &editor,
+            window,
+            |this, editor, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::Focus | InputEvent::Blur) {
+                    if let Some(side) = this.side_of_editor(editor.entity_id()) {
+                        if matches!(event, InputEvent::Focus) {
+                            if this.focused_editor(window, cx) == Some(side) {
+                                this.activate_pane(side, cx);
+                                this.warm_markdown_blocks(side, window, cx);
+                            }
+                        } else {
+                            if this.alignment.pointer_owns_selection(side) {
+                                this.finish_projected_pointer(window, cx);
+                            }
+                            this.reset_occurrences(Some(side));
+                            this.structure.cancel_editor(editor.entity_id());
+                            this.cancel_group_motion(editor.entity_id());
+                        }
+                    }
+                }
+            },
+        ));
+        subscriptions.push(cx.observe_in(&editor, window, |this, editor, window, cx| {
+            if let Some(side) = this.side_of_editor(editor.entity_id()) {
+                this.observe_selection(side, window, cx);
+                this.observe_structure(side, cx);
+                this.observe_group_motion(side, cx);
+                this.observe_search_caret(side, window, cx);
+            }
+            this.queue_frame(window, cx);
+        }));
+        let inline = editor.update(cx, |state, cx| {
+            state.create_range_decorations_collection(Vec::new(), cx)
+        });
+        let inline_ink = editor.update(cx, |state, cx| {
+            state.create_decorations_collection(Vec::new(), cx)
+        });
+        let line_marks = editor.update(cx, |state, cx| {
+            state.create_gutter_decorations_collection(Vec::new(), cx)
+        });
+        EditorSurface {
+            editor,
+            inline,
+            inline_ink,
+            line_marks,
+            subscriptions,
+        }
+    }
+
     fn new_comparison(
         state: Arc<AppState>,
         merge: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut subscriptions = vec![cx.observe_window_activation(window, |this, window, cx| {
+        let subscriptions = vec![cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
                 this.finish_projected_pointer(window, cx);
                 this.cancel_text_drag(cx);
@@ -418,79 +591,17 @@ impl Workspace {
             .iter()
             .copied()
             .map(|_| {
-                let editor = cx.new(|cx| {
-                    let mut state = EditorState::new(window, cx)
-                        .line_number(true)
-                        .language(structure::newline::PLAIN)
-                        .auto_close(false)
-                        .smart_indent(false);
-                    // The default guide path can overflow GPUI's vertex
-                    // limit for deep indentation. Comparison still has
-                    // the independent whitespace display option.
-                    state.set_indent_guides(false, window, cx);
-                    state.set_soft_wrap(false, window, cx);
-                    state.set_tab_size(
-                        TabSize {
-                            tab_size: TextPreferences::default().tab_width.into(),
-                            hard_tabs: false,
-                        },
-                        cx,
-                    );
-                    state.set_searchable(false, cx);
-                    state.set_readonly(true, cx);
-                    state
-                });
-                subscriptions.push(cx.subscribe_in(
-                    &editor,
-                    window,
-                    |this, editor, event: &InputEditsEvent, window, cx| {
-                        if let Some(side) = this.side_of_editor(editor.entity_id()) {
-                            this.on_edits(side, event, window, cx);
-                        }
-                    },
-                ));
-                subscriptions.push(cx.subscribe_in(
-                    &editor,
-                    window,
-                    |this, editor, event: &InputEvent, window, cx| {
-                        if matches!(event, InputEvent::Focus | InputEvent::Blur) {
-                            if let Some(side) = this.side_of_editor(editor.entity_id()) {
-                                if matches!(event, InputEvent::Focus) {
-                                    if this.focused_editor(window, cx) == Some(side) {
-                                        this.activate_pane(side, cx);
-                                        this.warm_markdown_blocks(side, window, cx);
-                                    }
-                                } else {
-                                    if this.alignment.pointer_owns_selection(side) {
-                                        this.finish_projected_pointer(window, cx);
-                                    }
-                                    this.reset_occurrences(Some(side));
-                                    this.structure.cancel_editor(editor.entity_id());
-                                    this.cancel_group_motion(editor.entity_id());
-                                }
-                            }
-                        }
-                    },
-                ));
-                subscriptions.push(cx.observe_in(&editor, window, |this, editor, window, cx| {
-                    if let Some(side) = this.side_of_editor(editor.entity_id()) {
-                        this.observe_selection(side, window, cx);
-                        this.observe_structure(side, cx);
-                        this.observe_group_motion(side, cx);
-                        this.observe_search_caret(side, window, cx);
-                    }
-                    this.queue_frame(window, cx);
-                }));
-                let inline = editor.update(cx, |state, cx| {
-                    state.create_range_decorations_collection(Vec::new(), cx)
-                });
-                let inline_ink = editor.update(cx, |state, cx| {
-                    state.create_decorations_collection(Vec::new(), cx)
-                });
-                let line_marks = editor.update(cx, |state, cx| {
-                    state.create_gutter_decorations_collection(Vec::new(), cx)
-                });
+                let surface = Self::editor_surface(window, cx);
+                let EditorSurface {
+                    editor,
+                    inline,
+                    inline_ink,
+                    line_marks,
+                    subscriptions: listeners,
+                } = surface;
                 Pane {
+                    parked: None,
+                    listeners,
                     editor,
                     inline,
                     inline_ink,
@@ -504,6 +615,7 @@ impl Workspace {
                     syntax_view: None,
                     decoder: 0,
                     committed: Rope::from(""),
+                    has_native_history: false,
                     #[cfg(windows)]
                     bidi_byte: None,
                     reloaded_from: None,
@@ -998,8 +1110,7 @@ impl Workspace {
             if action.affects(side) {
                 let pane = &mut self.panes[side.index()];
                 pane.frozen = true;
-                pane.editor
-                    .update(cx, |state, cx| state.set_readonly(true, cx));
+                pane.sync_access(self.display, window, cx);
             }
         }
         let state = self.state.clone();
@@ -1101,9 +1212,7 @@ impl Workspace {
                 this.busy = None;
                 for pane in &mut this.panes {
                     pane.frozen = false;
-                    let readonly = pane.readonly();
-                    pane.editor
-                        .update(cx, |state, cx| state.set_readonly(readonly, cx));
+                    pane.sync_access(this.display, window, cx);
                 }
                 match result {
                     Ok(views) => {
@@ -1162,6 +1271,7 @@ impl Workspace {
             self.alignment.reset_scroll();
         }
         let pane = &mut self.panes[side.index()];
+        pane.parked = None;
         let DocView { meta, text } = view;
         #[cfg(windows)]
         {
@@ -1211,6 +1321,7 @@ impl Workspace {
             state.set_readonly(readonly, cx);
             (state.text().clone(), mapped)
         });
+        pane.has_native_history = span.is_some() && (pane.has_native_history || changed.is_some());
         pane.committed = committed;
         if let Some(before) = pane.reloaded_from.as_ref() {
             pane.selections.text_changed(before, pane.editor.read(cx));
@@ -1247,6 +1358,7 @@ impl Workspace {
         let Some((_, last)) = event.edits().last() else {
             return;
         };
+        pane.has_native_history = true;
         if let Some(before) = pane.reloaded_from.take()
             && delta::same_snapshot(&pane.committed, last)
         {
@@ -1516,7 +1628,10 @@ impl Workspace {
                 )
                 .map(|mut diff| {
                     diff.chunks.retain(|chunk| chunk.kind != "equal");
-                    let conflicts = diff.chunks.iter().enumerate()
+                    let conflicts = diff
+                        .chunks
+                        .iter()
+                        .enumerate()
                         .filter_map(|(index, chunk)| (chunk.kind == "conflict").then_some(index))
                         .collect();
                     let overview = Overview::merge(&diff, line_counts);
@@ -1697,9 +1812,7 @@ impl Workspace {
                         pane.decoder = 1;
                         pane.late_ime_base = None;
                         pane.edit_endings = EditEndings::default();
-                        let readonly = pane.readonly();
-                        pane.editor
-                            .update(cx, |editor, cx| editor.set_readonly(readonly, cx));
+                        pane.sync_access(this.display, window, cx);
                         pane.sync_syntax(this.display, window, cx);
                         this.labels[side.index()] = None;
                         this.search_document_changed(Some(side), window, cx);
@@ -1915,7 +2028,7 @@ impl Workspace {
                 }))
     }
 
-    fn toggle_lock(&mut self, side: Side, cx: &mut Context<Self>) {
+    fn toggle_lock(&mut self, side: Side, window: &mut Window, cx: &mut Context<Self>) {
         let pane = self.pane(side);
         let Some(doc) = pane.doc.as_ref() else { return };
         if !matches!(self.busy, None | Some(Busy::EditingLines)) || pane.desynced {
@@ -1935,9 +2048,10 @@ impl Workspace {
             Ok(meta) => {
                 let pane = &mut self.panes[side.index()];
                 pane.doc = Some(meta);
-                let readonly = pane.readonly();
-                pane.editor
-                    .update(cx, |state, cx| state.set_readonly(readonly, cx));
+                pane.sync_access(self.display, window, cx);
+                self.paint_line_marks(cx);
+                self.clear_inline(cx);
+                self.queue_frame(window, cx);
                 cx.notify();
             }
             Err(error) => self.fail(error, cx),
@@ -2520,7 +2634,7 @@ fn main() -> std::process::ExitCode {
                 }),
                 ..Default::default()
             };
-            gpui_kit::open_window(options, cx, |window, cx| {
+            gpui_kit::open_window(options, cx, move |window, cx| {
                 cx.new(|cx| {
                     let view = workbench::Workbench::with_preferences(launch, settings, window, cx);
                     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
@@ -2534,7 +2648,7 @@ fn main() -> std::process::ExitCode {
                     view
                 })
             })
-            .expect("open native comparison");
+            .detach_and_log_err(cx);
             cx.activate(true);
         });
     std::process::ExitCode::SUCCESS

@@ -2478,7 +2478,7 @@ mod tests {
 
     impl FolderHarness {
         fn new(cx: &mut TestAppContext, store: Arc<FolderStore>, summary: FolderSummary) -> Self {
-            let (window, view) = cx.update(|cx| {
+            let pending_window = cx.update(|cx| {
                 gpui_kit::init(cx);
                 bind_keys(cx);
                 gpui_kit::open_window(
@@ -2490,10 +2490,11 @@ mod tests {
                         ..Default::default()
                     },
                     cx,
-                    |window, cx| cx.new(|cx| FolderView::new(store, summary, window, cx)),
+                    move |window, cx| cx.new(|cx| FolderView::new(store, summary, window, cx)),
                 )
-                .unwrap()
             });
+            cx.run_until_parked();
+            let (window, view) = futures_lite::future::block_on(pending_window).unwrap();
             let harness = Self { window, view };
             harness.update(cx, |view, window, cx| view.focus_list(window, cx));
             harness.draw(cx);

@@ -36,12 +36,10 @@ ccmp-io = { path = "crates/ccmp-io" }
 ccmp-fs = { path = "crates/ccmp-fs" }
 ccmp-vc = { path = "crates/ccmp-vc" }
 ccmp-archive = { path = "crates/ccmp-archive" }
-ccmp-config = { path = "crates/ccmp-config" }
-ccmp-service = { path = "crates/ccmp-service" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-base64 = "0.22"
+sha2 = "0.11.3"
 thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -54,22 +52,19 @@ unicode-segmentation = "1.12"
 memchr = "2.7"
 regex = "1"
 rayon = "1.11"
-ignore = "0.4"
-walkdir = "2.5"
-notify = "8.2.1"
 trash = "5"
 zip = { version = "9.2.0", default-features = false, features = ["deflate", "bzip2", "zstd", "time"] }
 tar = "0.4.46"
 flate2 = "1.1"
 bzip2 = "0.6"
 xz2 = "0.1"
-zstd = "0.13"
+zstd = "0.14.5"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico"] }
 clap = { version = "4.5", features = ["derive"] }
-dirs = "6"
+dirs = "7.0.0"
 tempfile = "3"
 proptest = "1.7"
-criterion = "0.7"
+criterion = "0.8.2"
 
 [profile.release]
 codegen-units = 1

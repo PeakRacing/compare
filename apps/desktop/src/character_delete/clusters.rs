@@ -8,12 +8,18 @@ use extend_ranges::EXTEND_RANGES;
 
 const JOINER: char = '\u{200d}';
 
-/// Only override a deletion when the editor's single-code-point action would
-/// leave part of the cluster behind. The stock path retains its typing history.
+/// GPUI 1.0 deletes whole graphemes. Keep native grouping on the ASCII fast
+/// path and supply explicit ranges where CodeMirror can split a grapheme.
 pub(super) fn deletion(text: &Rope, at: usize, forward: bool) -> Option<Range<usize>> {
-    let nearby = if forward { at } else { at.saturating_sub(2) };
-    let (chunk, start) = text.chunk(nearby);
-    let local = nearby - start;
+    // prev_boundary slices its chunk up to the caret. Looking two bytes
+    // back can select the previous chunk when the caret is one byte in.
+    let probe = if forward { at } else { at.saturating_sub(1) };
+    let (chunk, start) = text.chunk(probe);
+    let local = if forward {
+        at - start
+    } else {
+        (at - start).saturating_sub(2)
+    };
     if chunk
         .as_bytes()
         .get(local..local + 2)
@@ -21,15 +27,18 @@ pub(super) fn deletion(text: &Rope, at: usize, forward: bool) -> Option<Range<us
     {
         return None;
     }
+    // Retain native undo grouping when both algorithms agree. If a cluster
+    // crosses a Rope chunk, prefer the explicit range computed across chunks.
+    let mut cursor = unicode_segmentation::GraphemeCursor::new(at, text.len(), true);
     if forward {
-        let (scalar_end, end) = next_boundary(text, at)?;
-        (end != scalar_end).then_some(at..end)
+        let (_, end) = next_boundary(text, at)?;
+        (cursor.next_boundary(chunk, start) != Ok(Some(end))).then_some(at..end)
     } else {
         let scalar = text.chars_at(at).reversed().next()?;
         if scalar == '\n' {
             return None;
         }
-        let scalar_start = at - scalar.len_utf8();
+        let native = cursor.prev_boundary(chunk, start);
         let mut start = preceding_boundary(text, at, scalar, false);
         // CodeMirror Backspace omits combining marks from the cluster. If
         // it consumes a BMP variation selector, it also consumes its base.
@@ -45,7 +54,7 @@ pub(super) fn deletion(text: &Rope, at: usize, forward: bool) -> Option<Range<us
         {
             start = preceding_boundary(text, start, base, false);
         }
-        (start != scalar_start).then_some(start..at)
+        (native != Ok(Some(start))).then_some(start..at)
     }
 }
 

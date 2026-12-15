@@ -25,11 +25,12 @@ The desktop app and CLI use shared Rust comparison and file services.
 
 ## Build and run
 
-On Windows x64, install stable Rust with MSVC, Visual Studio C++ Build Tools,
-and a Windows SDK with `fxc.exe` and `rc.exe`. The native build has been
-verified with Rust 1.99.1. From the repository root:
+On Windows x64, install Rust 1.100 or newer with MSVC, Visual Studio C++ Build Tools,
+and a Windows SDK with `fxc.exe` and `rc.exe`. The repository pins
+Rust 1.100.1 via rust-toolchain.toml. From the repository root:
 
 ```powershell
+$env:RUST_MIN_STACK = '33554432'
 cargo build --locked --release --manifest-path apps/desktop/Cargo.toml
 & .\apps\desktop\target\release\Compare.exe
 cargo test --locked --workspace

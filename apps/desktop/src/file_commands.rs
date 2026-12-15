@@ -1066,10 +1066,10 @@ mod tests {
         let stamp = h.update(cx, |view, window, cx| {
             let stamp = view.diff.as_ref().unwrap().0;
             assert_eq!(view.diff.as_ref().unwrap().1.chunks[0].base_start, 1);
-            view.toggle_lock(Side::Right, cx);
+            view.toggle_lock(Side::Right, window, cx);
             view.copy(stamp, 0, Side::Left, window, cx);
             assert!(!view.pane(Side::Right).doc.as_ref().unwrap().mixed_eol);
-            view.toggle_lock(Side::Right, cx);
+            view.toggle_lock(Side::Right, window, cx);
             view.copy(stamp, 0, Side::Left, window, cx);
             assert!(view.pane(Side::Right).doc.as_ref().unwrap().mixed_eol);
             stamp
@@ -1141,10 +1141,10 @@ mod tests {
             view.delete_change(stamp, 0, Side::Left, window, cx);
             view.delete_change(stamp, 0, Side::Right, window, cx);
             view.active = Side::Right;
-            view.toggle_lock(Side::Right, cx);
+            view.toggle_lock(Side::Right, window, cx);
             assert!(!view.can_delete_change(stamp, 0, Side::Right));
             view.delete_change(stamp, 0, Side::Right, window, cx);
-            view.toggle_lock(Side::Right, cx);
+            view.toggle_lock(Side::Right, window, cx);
             view.strict_eol = !view.strict_eol;
             assert!(!view.can_delete_change(stamp, 0, Side::Right));
             view.delete_change(stamp, 0, Side::Right, window, cx);
@@ -1168,11 +1168,11 @@ mod tests {
         h.update(cx, |view, window, cx| {
             // Alt+arrow is a comparison command when the editor does not own focus.
             view.toggle_navigation(window, cx);
-            view.toggle_lock(Side::Right, cx);
+            view.toggle_lock(Side::Right, window, cx);
         });
         h.press(cx, "alt-right");
         h.assert_text(cx, Side::Right, "A\n右");
-        h.update(cx, |view, _, cx| view.toggle_lock(Side::Right, cx));
+        h.update(cx, |view, window, cx| view.toggle_lock(Side::Right, window, cx));
         h.press(cx, "alt-right");
         h.assert_text(cx, Side::Right, "A\n左");
         h.update(cx, |view, window, cx| {

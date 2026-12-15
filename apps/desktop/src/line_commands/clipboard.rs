@@ -284,9 +284,9 @@ mod tests {
                 });
             });
             h.frame(cx);
-            h.update(cx, |view, _, cx| {
+            h.update(cx, |view, window, cx| {
                 assert_eq!(view.projected_rows(cx).is_some(), aligned);
-                view.toggle_lock(Side::Left, cx);
+                view.toggle_lock(Side::Left, window, cx);
             });
             h.press(cx, cut);
             h.assert_text(cx, Side::Left, "头\n甲🧪\n尾\n末");
@@ -294,7 +294,7 @@ mod tests {
                 cx.read_from_clipboard().unwrap().text().as_deref(),
                 Some("甲🧪\n")
             );
-            h.update(cx, |view, _, cx| view.toggle_lock(Side::Left, cx));
+            h.update(cx, |view, window, cx| view.toggle_lock(Side::Left, window, cx));
             if aligned {
                 h.press(cx, "shift-f10");
                 h.press(cx, "down enter");
@@ -404,7 +404,7 @@ mod tests {
         select(&h, cx, Side::Right, 0..5);
         h.press(cx, paste);
         h.assert_text(cx, Side::Right, link);
-        h.update(cx, |view, _, cx| view.toggle_lock(Side::Left, cx));
+        h.update(cx, |view, window, cx| view.toggle_lock(Side::Left, window, cx));
         select(&h, cx, Side::Left, 1..6);
         h.press(cx, paste);
         h.assert_text(cx, Side::Left, &format!("{first}`{link}`"));
@@ -516,7 +516,7 @@ mod tests {
             cx.read_from_clipboard().unwrap().text().as_deref(),
             Some("终")
         );
-        h.update(cx, |view, _, cx| view.toggle_lock(Side::Left, cx));
+        h.update(cx, |view, window, cx| view.toggle_lock(Side::Left, window, cx));
         h.press(cx, paste);
         h.assert_text(cx, Side::Left, "甲\n\n乙\n");
     }

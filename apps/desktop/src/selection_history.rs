@@ -1042,12 +1042,12 @@ mod tests {
         h.press(cx, KEYS[1]);
         selection(&h, cx, Side::Left, 9..9, false);
 
-        h.update(cx, |view, _, cx| view.toggle_lock(Side::Left, cx));
+        h.update(cx, |view, window, cx| view.toggle_lock(Side::Left, window, cx));
         h.press(cx, KEYS[0]);
         selection(&h, cx, Side::Left, 5..5, false);
         h.press(cx, KEYS[0]);
         h.assert_text(cx, Side::Left, edited);
-        h.update(cx, |view, _, cx| view.toggle_lock(Side::Left, cx));
+        h.update(cx, |view, window, cx| view.toggle_lock(Side::Left, window, cx));
         h.press(cx, KEYS[3]);
         h.assert_text(cx, Side::Left, text);
         h.press(cx, KEYS[4]);

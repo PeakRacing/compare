@@ -358,7 +358,7 @@ mod tests {
             }
 
             h.update(cx, |view, window, cx| {
-                view.toggle_lock(Side::Left, cx);
+                view.toggle_lock(Side::Left, window, cx);
                 view.find(false, window, cx);
             });
             let before = position(&h, cx);

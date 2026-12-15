@@ -297,13 +297,6 @@ mod probe {
         out: Rc<RefCell<Option<Frame>>>,
     }
 
-    impl IntoElement for Capture {
-        type Element = Self;
-        fn into_element(self) -> Self {
-            self
-        }
-    }
-
     impl Element for Capture {
         type RequestLayoutState = AnyElement;
         type PrepaintState = ();

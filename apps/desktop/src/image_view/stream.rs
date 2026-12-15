@@ -227,14 +227,15 @@ mod tests {
         let images = PreparedImages::open(&paths).unwrap();
         assert!(images.pictures[0].stream.is_some());
         assert_eq!(images.pictures[0].image.frame_count(), 1);
-        let (window, view) = cx.update(|cx| {
+        let pending_window = cx.update(|cx| {
             gpui_kit::init(cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
                 let request = OpenRequest::new(paths.to_vec(), OpenMode::Image);
                 cx.new(|cx| ImageView::new(images, request, Default::default(), window, cx))
             })
-            .unwrap()
         });
+        cx.run_until_parked();
+        let (window, view) = futures_lite::future::block_on(pending_window).unwrap();
         cx.update_window(window, |_, window, _| window.activate_window())
             .unwrap();
 

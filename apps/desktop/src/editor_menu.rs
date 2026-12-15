@@ -194,11 +194,15 @@ impl Workspace {
         });
         let popup_focus = popup.focus_handle(cx);
         let id = popup.entity_id();
-        let dismiss = cx.subscribe_in(&popup, window, move |view, _, _: &DismissEvent, _, cx| {
-            view.dismiss_editor_menu(id, cx);
-        });
-        let blur = cx.on_focus_out(&popup_focus, window, move |view, _, _, cx| {
-            view.dismiss_editor_menu(id, cx);
+        let dismiss = cx.subscribe_in(
+            &popup,
+            window,
+            move |view, _, _: &DismissEvent, window, cx| {
+                view.dismiss_editor_menu(id, window, cx);
+            },
+        );
+        let blur = cx.on_focus_out(&popup_focus, window, move |view, _, window, cx| {
+            view.dismiss_editor_menu(id, window, cx);
         });
         editor.update(cx, |state, cx| {
             state.set_selection_focus(Some(popup_focus.clone()), cx)
@@ -215,13 +219,25 @@ impl Workspace {
         true
     }
 
-    fn dismiss_editor_menu(&mut self, id: EntityId, cx: &mut Context<Self>) {
+    fn dismiss_editor_menu(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
         if self
             .editor_menu
             .as_ref()
             .is_some_and(|open| open.popup.entity_id() == id)
             && let Some(open) = self.editor_menu.take()
         {
+            // A menu can outlive the editable surface it was opened on.
+            // Only redirect a restored focus, never a click in another pane.
+            if let Some(original) = open.editor.upgrade()
+                && original.read(cx).focus_handle(cx).is_focused(window)
+                && let Some(pane) = self.panes.iter().find(|pane| {
+                    pane.parked
+                        .as_ref()
+                        .is_some_and(|old| old.editor == original)
+                })
+            {
+                pane.editor.read(cx).focus_handle(cx).focus(window, cx);
+            }
             let _ = open
                 .editor
                 .update(cx, |editor, cx| editor.set_selection_focus(None, cx));
@@ -231,7 +247,7 @@ impl Workspace {
 
     pub(super) fn discard_unfocused_editor_menu(
         &mut self,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         // The focus can leave before the popup has painted once, so GPUI may
@@ -242,7 +258,7 @@ impl Workspace {
             .filter(|open| !open.popup.focus_handle(cx).is_focused(window))
             .map(|open| open.popup.entity_id())
         {
-            self.dismiss_editor_menu(id, cx);
+            self.dismiss_editor_menu(id, window, cx);
         }
     }
 
@@ -267,6 +283,36 @@ mod tests {
     use gpui_kit::{ClipboardItem, TestAppContext};
 
     use crate::{Side, workspace_tests::Harness};
+
+    #[gpui_test_core::test]
+    fn keyboard_menu_lock_after_edit_keeps_focus_and_undo(cx: &mut TestAppContext) {
+        let h = Harness::open(cx, b"left", b"right");
+        h.update(cx, |view, window, cx| {
+            view.pane(Side::Left).editor.update(cx, |editor, cx| {
+                editor.focus(window, cx);
+                editor.set_selected_range(0..0, cx);
+            });
+        });
+        h.press(cx, "x");
+        h.press(cx, "shift-f10");
+        h.update(cx, |view, window, cx| {
+            view.toggle_lock(Side::Left, window, cx)
+        });
+        h.press(cx, "escape");
+        h.update(cx, |view, window, cx| {
+            assert_eq!(view.focused_editor(window, cx), Some(Side::Left));
+            view.toggle_lock(Side::Left, window, cx);
+        });
+        h.press(
+            cx,
+            if cfg!(target_os = "macos") {
+                "cmd-z"
+            } else {
+                "ctrl-z"
+            },
+        );
+        h.assert_text(cx, Side::Left, "left");
+    }
 
     #[gpui_test_core::test]
     fn keyboard_menu_restores_focus_and_rechecks_selection_and_writability(
@@ -315,7 +361,9 @@ mod tests {
 
         // The menu's enabled item cannot bypass a lock set after it opened.
         h.press(cx, "shift-f10");
-        h.update(cx, |view, _, cx| view.toggle_lock(Side::Left, cx));
+        h.update(cx, |view, window, cx| {
+            view.toggle_lock(Side::Left, window, cx)
+        });
         h.press(cx, "down enter");
         assert_eq!(
             cx.read_from_clipboard().unwrap().text().as_deref(),

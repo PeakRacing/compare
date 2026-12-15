@@ -60,13 +60,13 @@ fn platform_tag_input_ignores_locked_panes_paste_and_selection(cx: &mut TestAppC
             editor.focus(window, cx);
             editor.set_selected_range(5..5, cx);
         });
-        view.toggle_lock(Side::Left, cx);
+        view.toggle_lock(Side::Left, window, cx);
     });
     h.frame(cx);
     h.visual(cx).simulate_input(">");
     h.assert_text(cx, Side::Left, "<main");
 
-    h.update(cx, |view, _, cx| view.toggle_lock(Side::Left, cx));
+    h.update(cx, |view, window, cx| view.toggle_lock(Side::Left, window, cx));
     cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(">".into())));
     h.press(cx, EDIT_KEYS[2]);
     h.assert_text(cx, Side::Left, "<main>");
@@ -485,12 +485,12 @@ fn gutter_arrow_click_applies_only_the_displayed_change_and_can_undo(cx: &mut Te
             )
     });
     let mut visual = VisualTestContext::from_window(h.handle, cx);
-    h.update(cx, |view, _, cx| view.toggle_lock(Side::Right, cx));
+    h.update(cx, |view, window, cx| view.toggle_lock(Side::Right, window, cx));
     h.frame(cx);
     visual.simulate_click(click, Modifiers::default());
     h.frame(cx);
     h.assert_text(cx, Side::Right, right);
-    h.update(cx, |view, _, cx| view.toggle_lock(Side::Right, cx));
+    h.update(cx, |view, window, cx| view.toggle_lock(Side::Right, window, cx));
     h.frame(cx);
     visual.simulate_click(click, Modifiers::default());
     h.frame(cx);
@@ -667,7 +667,7 @@ impl Harness {
         paths: [PathBuf; 2],
         directory: tempfile::TempDir,
     ) -> Self {
-        let (handle, workspace) = cx.update(|cx| {
+        let pending_window = cx.update(|cx| {
             gpui_kit::init(cx);
             crate::ui::bind_keys(cx);
             gpui_kit::open_window(
@@ -679,14 +679,15 @@ impl Harness {
                     ..Default::default()
                 },
                 cx,
-                |window, cx| {
+                move |window, cx| {
                     cx.new(|cx| {
                         Workspace::new_comparison(ccmp_service::AppState::new(), merge, window, cx)
                     })
                 },
             )
-            .unwrap()
         });
+        cx.run_until_parked();
+        let (handle, workspace) = futures_lite::future::block_on(pending_window).unwrap();
         Self {
             handle,
             workspace,
@@ -950,7 +951,7 @@ fn saving_a_locked_document_as_a_copy_restores_platform_input(cx: &mut TestAppCo
             let mut display = view.display;
             display.align_changes = aligned;
             view.apply_display(display, window, cx);
-            view.toggle_lock(Side::Left, cx);
+            view.toggle_lock(Side::Left, window, cx);
             let pane = view.pane(Side::Left);
             assert!(pane.readonly());
             pane.editor.update(cx, |editor, cx| {
@@ -1758,13 +1759,13 @@ fn block_copy_rejects_locked_and_stale_targets_and_undoes_atomically(cx: &mut Te
         view.copy(initial, 0, Side::Left, window, cx);
         assert!(!view.has_unsaved(cx));
         view.set_visible(true, cx);
-        view.toggle_lock(Side::Right, cx);
+        view.toggle_lock(Side::Right, window, cx);
         view.copy(initial, 0, Side::Left, window, cx);
         assert!(matches!(view.notice, Some(Notice::Error(_))));
     });
     h.assert_text(cx, Side::Right, right);
     h.update(cx, |view, window, cx| {
-        view.toggle_lock(Side::Right, cx);
+        view.toggle_lock(Side::Right, window, cx);
         view.copy(initial, 0, Side::Left, window, cx);
     });
     h.assert_text(cx, Side::Right, left);
@@ -1857,13 +1858,13 @@ fn large_block_edits_keep_pending_drafts_and_native_undo(cx: &mut TestAppContext
     h.update(cx, |view, window, cx| {
         let stamp = view.diff.as_ref().unwrap().0;
         view.copy(stamp, 0, Side::Left, window, cx);
-        view.toggle_lock(Side::Right, cx);
+        view.toggle_lock(Side::Right, window, cx);
     });
     cx.run_until_parked();
     h.assert_text(cx, Side::Right, &right);
     h.update(cx, |view, window, cx| {
         let stamp = view.diff.as_ref().unwrap().0;
-        view.toggle_lock(Side::Right, cx);
+        view.toggle_lock(Side::Right, window, cx);
         view.copy(stamp, 0, Side::Left, window, cx);
         view.set_visible(false, cx);
         view.set_visible(true, cx);

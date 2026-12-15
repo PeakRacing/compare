@@ -73,7 +73,7 @@ impl ShapedFragment {
                         .collect();
                     (!glyphs.is_empty()).then_some(ShapedRun {
                         font_id: run.font_id,
-                        glyphs,
+                        glyphs: ShapedGlyphs::from_vec(glyphs),
                     })
                 })
                 .collect();

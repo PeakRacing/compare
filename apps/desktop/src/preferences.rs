@@ -66,7 +66,7 @@ impl SettingsState {
     }
 
     pub(crate) fn bounds(&self, cx: &App) -> WindowBounds {
-        let default = || WindowBounds::centered(size(px(1200.), px(740.)), cx);
+        let default = || WindowBounds::centered(None, size(px(1200.), px(740.)), cx);
         let Some(saved) = self.data.window.filter(|saved| saved.is_valid()) else {
             return default();
         };

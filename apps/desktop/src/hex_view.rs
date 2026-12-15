@@ -149,10 +149,10 @@ mod tests {
         std::fs::write(&paths[0], left).unwrap();
         std::fs::write(&paths[1], right).unwrap();
         let data = BinaryComparison::open(paths.clone()).unwrap();
-        let (handle, entity) = cx.update(|cx| {
+        let pending_window = cx.update(|cx| {
             gpui_kit::init(cx);
             bind_keys(cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
                 cx.new(|cx| {
                     HexView::new(
                         data,
@@ -162,8 +162,9 @@ mod tests {
                     )
                 })
             })
-            .unwrap()
         });
+        cx.run_until_parked();
+        let (handle, entity) = futures_lite::future::block_on(pending_window).unwrap();
         let handle = AnyWindowHandle::from(handle);
         let draw = |cx: &mut TestAppContext| {
             cx.update_window(handle, |_, window, cx| {
@@ -299,7 +300,8 @@ mod tests {
         std::fs::write(&paths[0], &left).unwrap();
         std::fs::write(&paths[1], &right).unwrap();
         let data = BinaryComparison::open(paths.clone()).unwrap();
-        let (handle, entity) = cx.update(|cx| {
+        let window_paths = paths.to_vec();
+        let pending_window = cx.update(|cx| {
             gpui_kit::init(cx);
             bind_keys(cx);
             gpui_kit::open_window(
@@ -311,19 +313,20 @@ mod tests {
                     ..Default::default()
                 },
                 cx,
-                |window, cx| {
+                move |window, cx| {
                     cx.new(|cx| {
                         HexView::new(
                             data,
-                            OpenRequest::new(paths.clone().into(), OpenMode::Hex),
+                            OpenRequest::new(window_paths, OpenMode::Hex),
                             window,
                             cx,
                         )
                     })
                 },
             )
-            .unwrap()
         });
+        cx.run_until_parked();
+        let (handle, entity) = futures_lite::future::block_on(pending_window).unwrap();
         let handle = AnyWindowHandle::from(handle);
         let draw = |cx: &mut TestAppContext| {
             cx.update_window(handle, |_, window, cx| {
@@ -433,7 +436,8 @@ mod tests {
         std::fs::write(&paths[0], &left).unwrap();
         std::fs::write(&paths[1], &right).unwrap();
         let comparison = BinaryComparison::open(paths.clone()).unwrap();
-        let (handle, entity) = cx.update(|cx| {
+        let window_paths = paths.to_vec();
+        let pending_window = cx.update(|cx| {
             gpui_kit::init(cx);
             bind_keys(cx);
             let options = WindowOptions {
@@ -443,18 +447,19 @@ mod tests {
                 })),
                 ..Default::default()
             };
-            gpui_kit::open_window(options, cx, |window, cx| {
+            gpui_kit::open_window(options, cx, move |window, cx| {
                 cx.new(|cx| {
                     HexView::new(
                         comparison,
-                        OpenRequest::new(paths.to_vec(), OpenMode::Hex),
+                        OpenRequest::new(window_paths, OpenMode::Hex),
                         window,
                         cx,
                     )
                 })
             })
-            .unwrap()
         });
+        cx.run_until_parked();
+        let (handle, entity) = futures_lite::future::block_on(pending_window).unwrap();
         let handle = AnyWindowHandle::from(handle);
         let draw = |cx: &mut TestAppContext| {
             cx.update_window(handle, |_, window, cx| {

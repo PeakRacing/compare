@@ -237,7 +237,7 @@ mod tests {
                 let end = body.len() - "🧪".len();
                 editor.set_selected_range(end..end, cx);
             });
-            view.toggle_lock(Side::Right, cx);
+            view.toggle_lock(Side::Right, window, cx);
         });
         h.press(cx, "shift-pagedown");
         h.update(cx, |view, _, cx| {

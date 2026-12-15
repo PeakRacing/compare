@@ -13,8 +13,6 @@ imara-diff.workspace = true
 memchr.workspace = true
 regex.workspace = true
 serde.workspace = true
-thiserror.workspace = true
-unicode-segmentation.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true

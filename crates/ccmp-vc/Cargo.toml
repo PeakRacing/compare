@@ -9,11 +9,9 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
-ccmp-io.workspace = true
-quick-xml = { version = "0.41", features = ["serialize"] }
+quick-xml = { version = "0.42", features = ["serialize"] }
 serde.workspace = true
 thiserror.workspace = true
-tracing.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -817,11 +817,11 @@ mod tests {
                 editor.focus(window, cx);
                 editor.set_selected_range(at..at, cx);
             });
-            view.toggle_lock(Side::Left, cx);
+            view.toggle_lock(Side::Left, window, cx);
         });
         h.press(cx, "backspace");
         h.assert_text(cx, Side::Left, "头\n甲👩‍💻乙\n尾\n末");
-        h.update(cx, |view, _, cx| view.toggle_lock(Side::Left, cx));
+        h.update(cx, |view, window, cx| view.toggle_lock(Side::Left, window, cx));
         let save = |cx: &mut TestAppContext, expected: &str| {
             h.update(cx, |view, window, cx| assert!(view.save_all(window, cx)));
             h.frame(cx);
@@ -902,7 +902,7 @@ mod tests {
         h.assert_text(cx, Side::Left, text);
         h.update(cx, |view, window, cx| {
             view.line_command(super::LineCommand::DuplicateDown, window, cx);
-            view.toggle_lock(Side::Left, cx);
+            view.toggle_lock(Side::Left, window, cx);
             assert!(view.pane(Side::Left).readonly());
         });
         h.frame(cx);
@@ -959,7 +959,7 @@ mod tests {
 
         h.press(cx, more);
         h.assert_text(cx, Side::Left, "        甲🧪\n    乙\n尾\n");
-        h.update(cx, |view, _, cx| view.toggle_lock(Side::Left, cx));
+        h.update(cx, |view, window, cx| view.toggle_lock(Side::Left, window, cx));
         h.press(cx, less);
         h.assert_text(cx, Side::Left, "        甲🧪\n    乙\n尾\n");
     }
@@ -1197,7 +1197,7 @@ mod tests {
         h.assert_text(cx, Side::Left, "first\n甲🧪\n乙\nlast\n尾");
         h.update(cx, |view, window, cx| {
             view.dismiss_search(cx);
-            view.toggle_lock(Side::Left, cx);
+            view.toggle_lock(Side::Left, window, cx);
             view.pane(Side::Left).editor.update(cx, |editor, cx| {
                 editor.focus(window, cx);
                 let at = "first\n甲".len();
@@ -1237,7 +1237,7 @@ mod tests {
         h.press(cx, if MAC { "cmd-z" } else { "ctrl-z" });
         h.assert_text(cx, Side::Left, text);
 
-        h.update(cx, |view, _, cx| view.toggle_lock(Side::Left, cx));
+        h.update(cx, |view, window, cx| view.toggle_lock(Side::Left, window, cx));
         for side in Side::ALL {
             select(cx, side);
             h.press(cx, "ctrl-shift-a");
@@ -1347,7 +1347,7 @@ mod tests {
         h.press(cx, block);
         h.assert_text(cx, Side::Left, "  甲🧪\n    乙\n  \n尾");
         h.update(cx, |view, window, cx| {
-            view.toggle_lock(Side::Left, cx);
+            view.toggle_lock(Side::Left, window, cx);
             view.pane(Side::Right).editor.update(cx, |editor, cx| {
                 editor.focus(window, cx);
                 let at = html.find("const").unwrap();
@@ -1397,7 +1397,7 @@ mod tests {
             });
         };
         let jump = if MAC { "cmd-shift-\\" } else { "ctrl-shift-\\" };
-        h.update(cx, |view, _, cx| view.toggle_lock(Side::Left, cx));
+        h.update(cx, |view, window, cx| view.toggle_lock(Side::Left, window, cx));
         for align in [true, false] {
             h.update(cx, |view, window, cx| {
                 let mut display = view.display;
@@ -1485,7 +1485,7 @@ mod tests {
                 ..view.display
             };
             view.apply_display(display, window, cx);
-            view.toggle_lock(Side::Left, cx);
+            view.toggle_lock(Side::Left, window, cx);
             view.pane(Side::Left).editor.update(cx, |editor, cx| {
                 editor.focus(window, cx);
                 editor.set_selected_range(open..open, cx);
@@ -1582,13 +1582,13 @@ mod tests {
                 editor.focus(window, cx);
                 editor.set_selected_range(2..2, cx);
             });
-            view.toggle_lock(Side::Right, cx);
+            view.toggle_lock(Side::Right, window, cx);
         });
         h.press(cx, blank);
         h.press(cx, "alt-shift-up");
         h.assert_text(cx, Side::Right, "  右🧪");
         h.update(cx, |view, window, cx| {
-            view.toggle_lock(Side::Right, cx);
+            view.toggle_lock(Side::Right, window, cx);
             view.open_search(
                 crate::search_workspace::SearchScope::Pane(Side::Right),
                 false,

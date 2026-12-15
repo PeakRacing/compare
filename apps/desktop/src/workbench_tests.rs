@@ -1415,7 +1415,7 @@ impl Harness {
     }
 
     pub(super) fn with_settings(cx: &mut TestAppContext, settings: SettingsState) -> Self {
-        let (window, workbench) = cx.update(|cx| {
+        let pending_window = cx.update(|cx| {
             gpui_kit::init(cx);
             crate::ui::bind_keys(cx);
             bind_keys(cx);
@@ -1428,14 +1428,15 @@ impl Harness {
                     ..Default::default()
                 },
                 cx,
-                |window, cx| {
+                move |window, cx| {
                     cx.new(|cx| {
                         Workbench::with_preferences(Default::default(), settings, window, cx)
                     })
                 },
             )
-            .unwrap()
         });
+        cx.run_until_parked();
+        let (window, workbench) = futures_lite::future::block_on(pending_window).unwrap();
         Self { window, workbench }
     }
 
@@ -1935,7 +1936,7 @@ fn save_and_close_writes_independent_panes_but_keeps_conflicted_and_locked_draft
         view.tabs[0]
             .text()
             .unwrap()
-            .update(cx, |view, cx| view.toggle_lock(Side::Right, cx));
+            .update(cx, |view, cx| view.toggle_lock(Side::Right, window, cx));
         view.request_close(id, window, cx);
         let prompt = view.confirm_close.clone().unwrap();
         assert!(matches!(prompt.target, CloseTarget::Tab(tab) if tab == id));
@@ -5288,13 +5289,13 @@ fn toolbar_copy_targets_the_selected_caret_or_first_change(cx: &mut TestAppConte
                     editor.focus(window, cx);
                     editor.set_selected_range(0..0, cx);
                 });
-                view.toggle_lock(to, cx);
+                view.toggle_lock(to, window, cx);
             });
         });
         click(cx, Side::Left);
         check(cx, base);
-        h.update(cx, |_, _, cx| {
-            workspace.update(cx, |view, cx| view.toggle_lock(to, cx))
+        h.update(cx, |_, window, cx| {
+            workspace.update(cx, |view, cx| view.toggle_lock(to, window, cx))
         });
         click(cx, Side::Left);
         check(cx, &base.replacen("旧一", "本地一", 1));
@@ -5516,10 +5517,10 @@ fn three_way_conflict_copy_checks_versions_and_locks_and_keeps_undo(cx: &mut Tes
             let stamp = merge.diff.as_ref().unwrap().0;
             view.next_conflict(window, cx);
             assert_eq!(view.selected, Some(0));
-            view.toggle_lock(Side::Result, cx);
+            view.toggle_lock(Side::Result, window, cx);
             view.merge_copy(stamp, 0, MergeSide::Local, window, cx);
             assert!(!view.has_unsaved(cx));
-            view.toggle_lock(Side::Result, cx);
+            view.toggle_lock(Side::Result, window, cx);
             view.pane(Side::Result).editor.update(cx, |e, cx| {
                 e.set_selected_range_with_direction(0.."标题".len(), true, cx);
             });

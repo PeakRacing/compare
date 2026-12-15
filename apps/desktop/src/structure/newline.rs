@@ -1193,8 +1193,8 @@ mod tests {
         select(&h, cx, Side::Right, right.len()..right.len(), false);
         h.press(cx, "enter");
         h.assert_text(cx, Side::Right, "pass # note:\n");
-        h.update(cx, |view, _, cx| {
-            view.toggle_lock(Side::Right, cx);
+        h.update(cx, |view, window, cx| {
+            view.toggle_lock(Side::Right, window, cx);
         });
         h.press(cx, "shift-enter");
         h.assert_text(cx, Side::Right, "pass # note:\n");

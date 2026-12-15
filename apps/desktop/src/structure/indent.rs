@@ -1347,12 +1347,12 @@ mod tests {
                 editor.set_selected_range(caret..caret, cx);
             });
             view.structure_command(Command::Indent, window, cx);
-            view.toggle_lock(Side::Left, cx);
+            view.toggle_lock(Side::Left, window, cx);
         });
         cx.run_until_parked();
         h.assert_text(cx, Side::Left, before);
         h.update(cx, |view, window, cx| {
-            view.toggle_lock(Side::Left, cx);
+            view.toggle_lock(Side::Left, window, cx);
             view.structure_command(Command::Indent, window, cx);
             view.pane(Side::Left)
                 .editor

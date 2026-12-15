@@ -2134,7 +2134,7 @@ impl Workspace {
             PaneCommand::Save => self.save(side, false, false, window, cx),
             PaneCommand::SaveAs => self.save(side, true, false, window, cx),
             PaneCommand::Reload => self.request_replace(Replace::Reload(side, None), window, cx),
-            PaneCommand::ToggleLock => self.toggle_lock(side, cx),
+            PaneCommand::ToggleLock => self.toggle_lock(side, window, cx),
             PaneCommand::CopyPath => self.copy_file_path(side, cx),
             PaneCommand::Open | PaneCommand::Reveal => {
                 self.external_file(side, matches!(command, PaneCommand::Reveal), window, cx)

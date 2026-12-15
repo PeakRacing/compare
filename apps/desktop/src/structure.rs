@@ -2620,7 +2620,7 @@ mod tests {
             let mut display = view.display;
             display.syntax_highlight = false;
             view.apply_display(display, window, cx);
-            view.toggle_lock(Side::Left, cx);
+            view.toggle_lock(Side::Left, window, cx);
         });
         select(&h, cx, start + 1..start + 1);
         h.press(cx, PARENT);

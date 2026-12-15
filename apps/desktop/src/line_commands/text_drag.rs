@@ -445,7 +445,7 @@ mod tests {
         h.press(cx, undo);
         h.assert_text(cx, Side::Left, left);
 
-        h.update(cx, |view, _, cx| view.toggle_lock(Side::Left, cx));
+        h.update(cx, |view, window, cx| view.toggle_lock(Side::Left, window, cx));
         choose(cx);
         let start = caret(cx, Side::Left, range.start + '源'.len_utf8());
         let other = caret(cx, Side::Right, "target ".len());
@@ -454,13 +454,13 @@ mod tests {
         h.assert_text(cx, Side::Right, "target 源🧪片段space");
         h.press(cx, undo);
         h.assert_text(cx, Side::Right, right);
-        h.update(cx, |view, _, cx| view.toggle_lock(Side::Right, cx));
+        h.update(cx, |view, window, cx| view.toggle_lock(Side::Right, window, cx));
         choose(cx);
         mouse(cx, start, other, Modifiers::default());
         h.assert_text(cx, Side::Left, left);
         h.assert_text(cx, Side::Right, right);
 
-        h.update(cx, |view, _, cx| view.toggle_lock(Side::Right, cx));
+        h.update(cx, |view, window, cx| view.toggle_lock(Side::Right, window, cx));
         choose(cx);
         let mut visual = h.visual(cx);
         visual.simulate_event(MouseDownEvent {

@@ -1258,11 +1258,11 @@ mod tests {
         point(&h, cx, 0);
         h.press(cx, UNDO);
         point(&h, cx, 2);
-        h.update(cx, |view, _, cx| view.toggle_lock(Side::Left, cx));
+        h.update(cx, |view, window, cx| view.toggle_lock(Side::Left, window, cx));
         h.press(cx, "enter");
         h.press(cx, "backspace");
         h.assert_text(cx, Side::Left, "> word\n> more");
-        h.update(cx, |view, _, cx| view.toggle_lock(Side::Left, cx));
+        h.update(cx, |view, window, cx| view.toggle_lock(Side::Left, window, cx));
         start(&h, cx, 6);
         h.press(cx, "shift-enter");
         h.assert_text(cx, Side::Left, "> word\n\n> more");

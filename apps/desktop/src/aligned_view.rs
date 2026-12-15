@@ -4795,11 +4795,11 @@ mod tests {
         assert_eq!(tops(cx), [66.5, 66.5]);
 
         let target = arrow(1, cx);
-        h.update(cx, |view, _, cx| view.toggle_lock(Side::Left, cx));
+        h.update(cx, |view, window, cx| view.toggle_lock(Side::Left, window, cx));
         h.frame(cx);
         visual.simulate_click(target, Modifiers::default());
         h.assert_text(cx, Side::Left, &left);
-        h.update(cx, |view, _, cx| view.toggle_lock(Side::Left, cx));
+        h.update(cx, |view, window, cx| view.toggle_lock(Side::Left, window, cx));
         h.frame(cx);
         visual.simulate_click(arrow(1, cx), Modifiers::default());
         h.frame(cx);

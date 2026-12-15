@@ -10,11 +10,15 @@ description = "Folder scanning and comparison for CodeComparison"
 rayon.workspace = true
 same-file = "1.0.6"
 serde.workspace = true
-sha2 = "0.10.9"
+sha2.workspace = true
 thiserror.workspace = true
-trash.workspace = true
-tracing.workspace = true
 tempfile.workspace = true
+
+[target.'cfg(not(windows))'.dependencies]
+trash.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+trash.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 ccmp-io.workspace = true

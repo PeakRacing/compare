@@ -1376,14 +1376,15 @@ mod tests {
         assert!(prepared.pictures[0].stream.is_none());
         assert_eq!(prepared.pictures[0].image.frame_count(), 1);
         let request = OpenRequest::new(paths.to_vec(), OpenMode::Image);
-        let (window, view) = cx.update(|cx| {
+        let pending_window = cx.update(|cx| {
             gpui_kit::init(cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
                 window.resize(size(px(960.), px(600.)));
                 cx.new(|cx| ImageView::new(prepared, request, Arc::default(), window, cx))
             })
-            .unwrap()
         });
+        cx.run_until_parked();
+        let (window, view) = futures_lite::future::block_on(pending_window).unwrap();
         cx.run_until_parked();
         cx.simulate_window_scale_factor_change(window.into(), 1.5);
         cx.update_window(window, |_, window, cx| {
@@ -1418,9 +1419,9 @@ mod tests {
         }
         let images = PreparedImages::open(&paths).unwrap();
         let request = OpenRequest::new(paths.to_vec(), OpenMode::Image);
-        let (window, view) = cx.update(|cx| {
+        let pending_window = cx.update(|cx| {
             gpui_kit::init(cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
                 cx.new(|cx| {
                     let mut view = ImageView::new(images, request, Arc::default(), window, cx);
                     view.set_zoom(0, 2., cx);
@@ -1430,8 +1431,9 @@ mod tests {
                     view
                 })
             })
-            .unwrap()
         });
+        cx.run_until_parked();
+        let (window, view) = futures_lite::future::block_on(pending_window).unwrap();
         let expected_size = size(px(960.), px(600.));
         cx.simulate_window_resize(window, expected_size);
         cx.run_until_parked();
@@ -1523,13 +1525,14 @@ mod tests {
         let images = PreparedImages::open(&paths).unwrap();
         assert_eq!(images.pictures[0].image.frame_count(), 2);
         let request = OpenRequest::new(paths.to_vec(), OpenMode::Image);
-        let (window, view) = cx.update(|cx| {
+        let pending_window = cx.update(|cx| {
             gpui_kit::init(cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
                 cx.new(|cx| ImageView::new(images, request, Arc::default(), window, cx))
             })
-            .unwrap()
         });
+        cx.run_until_parked();
+        let (window, view) = futures_lite::future::block_on(pending_window).unwrap();
         cx.update_window(window, |_, window, _| window.activate_window())
             .unwrap();
         let millis = Duration::from_millis;
@@ -1592,13 +1595,14 @@ mod tests {
         }
         let images = PreparedImages::open(&paths).unwrap();
         let request = OpenRequest::new(paths.to_vec(), OpenMode::Image);
-        let (window, view) = cx.update(|cx| {
+        let pending_window = cx.update(|cx| {
             gpui_kit::init(cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
                 cx.new(|cx| ImageView::new(images, request, Arc::default(), window, cx))
             })
-            .unwrap()
         });
+        cx.run_until_parked();
+        let (window, view) = futures_lite::future::block_on(pending_window).unwrap();
         cx.update_window(window, |_, window, _| window.activate_window())
             .unwrap();
         let millis = Duration::from_millis;
@@ -1645,9 +1649,9 @@ mod tests {
         }
         let images = PreparedImages::open(&paths).unwrap();
         let request = OpenRequest::new(paths.to_vec(), OpenMode::Image);
-        let (window, view) = cx.update(|cx| {
+        let pending_window = cx.update(|cx| {
             gpui_kit::init(cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
                 window.resize(size(px(960.), px(600.)));
                 cx.new(|cx| {
                     let mut view = ImageView::new(images, request, Arc::default(), window, cx);
@@ -1655,8 +1659,9 @@ mod tests {
                     view
                 })
             })
-            .unwrap()
         });
+        cx.run_until_parked();
+        let (window, view) = futures_lite::future::block_on(pending_window).unwrap();
         cx.run_until_parked();
         let [left, right] = cx
             .update_window(window, |_, window, cx| {
@@ -1725,9 +1730,9 @@ mod tests {
             .unwrap();
         let last = PreparedImages::open(&paths).unwrap();
         let request = OpenRequest::new(paths.to_vec(), OpenMode::Image);
-        let (_, view) = cx.update(|cx| {
+        let pending_window = cx.update(|cx| {
             gpui_kit::init(cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
                 cx.new(|cx| {
                     let mut view = ImageView::new(first, request, Arc::default(), window, cx);
                     view.install_pair(middle, window, cx);
@@ -1736,8 +1741,9 @@ mod tests {
                     view
                 })
             })
-            .unwrap()
         });
+        cx.run_until_parked();
+        let (_, view) = futures_lite::future::block_on(pending_window).unwrap();
         cx.run_until_parked();
         cx.update(|cx| {
             let view = view.read(cx);
@@ -1772,13 +1778,14 @@ mod tests {
             images.pictures[0].first_frame()
         );
         let request = OpenRequest::new(paths.to_vec(), OpenMode::Image);
-        let (_, view) = cx.update(|cx| {
+        let pending_window = cx.update(|cx| {
             gpui_kit::init(cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
                 cx.new(|cx| ImageView::new(images, request, Arc::default(), window, cx))
             })
-            .unwrap()
         });
+        cx.run_until_parked();
+        let (_, view) = futures_lite::future::block_on(pending_window).unwrap();
         cx.run_until_parked();
         cx.update(|cx| {
             let view = view.read(cx);
@@ -1812,9 +1819,9 @@ mod tests {
         );
         assert!(images.mask.is_none());
         let request = OpenRequest::new(paths.to_vec(), OpenMode::Image);
-        let (window, view) = cx.update(|cx| {
+        let pending_window = cx.update(|cx| {
             gpui_kit::init(cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
                 window.resize(size(px(960.), px(600.)));
                 cx.new(|cx| {
                     let mut view = ImageView::new(images, request, Arc::default(), window, cx);
@@ -1825,8 +1832,9 @@ mod tests {
                     view
                 })
             })
-            .unwrap()
         });
+        cx.run_until_parked();
+        let (window, view) = futures_lite::future::block_on(pending_window).unwrap();
         cx.run_until_parked();
         cx.update_window(window, |_, window, cx| {
             window.draw(cx).clear(cx);
@@ -1866,13 +1874,14 @@ mod tests {
         }
         let prepared = PreparedImages::open(&paths).unwrap();
         let request = OpenRequest::new(paths.to_vec(), OpenMode::Image);
-        let (window, view) = cx.update(|cx| {
+        let pending_window = cx.update(|cx| {
             gpui_kit::init(cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
                 cx.new(|cx| ImageView::new(prepared, request, Arc::default(), window, cx))
             })
-            .unwrap()
         });
+        cx.run_until_parked();
+        let (window, view) = futures_lite::future::block_on(pending_window).unwrap();
         cx.run_until_parked();
         cx.update(|cx| {
             view.update(cx, |view, cx| {

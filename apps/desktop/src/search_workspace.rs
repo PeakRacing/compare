@@ -3143,13 +3143,13 @@ mod tests {
         });
         h.frame(cx);
         h.press(cx, "enter");
-        h.update(cx, |view, _, cx| {
+        h.update(cx, |view, window, cx| {
             assert_eq!(view.pane(Side::Left).editor.read(cx).selected_range(), 0..3);
-            view.toggle_lock(Side::Left, cx);
+            view.toggle_lock(Side::Left, window, cx);
         });
         h.press(cx, "enter");
         h.assert_text(cx, Side::Left, "old old");
-        h.update(cx, |view, _, cx| view.toggle_lock(Side::Left, cx));
+        h.update(cx, |view, window, cx| view.toggle_lock(Side::Left, window, cx));
         h.press(cx, "enter");
         h.assert_text(cx, Side::Left, "new old");
         h.assert_text(cx, Side::Right, "old");

@@ -48,14 +48,15 @@ fn file_actions_distinguish_conflicts_additions_and_missing_files() {
 impl Harness {
     fn open(cx: &mut TestAppContext, root: &Path) -> Self {
         let status = repository::status(root).unwrap();
-        let (window, view) = cx.update(|cx| {
+        let pending_window = cx.update(|cx| {
             gpui_kit::init(cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
                 window.resize(size(px(960.), px(600.)));
                 cx.new(|cx| RepositoryView::new(status, window, cx))
             })
-            .unwrap()
         });
+        cx.run_until_parked();
+        let (window, view) = futures_lite::future::block_on(pending_window).unwrap();
         let h = Self { window, view };
         h.finish(cx);
         h

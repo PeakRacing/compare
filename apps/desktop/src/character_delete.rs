@@ -453,6 +453,14 @@ mod tests {
     }
 
     #[test]
+    fn backspace_one_byte_into_a_new_rope_chunk_stays_in_bounds() {
+        let text = Rope::from("a".repeat(8192).as_str());
+        let first_end = text.chunk(0).0.len();
+        assert!(first_end + 1 < text.len());
+        assert_eq!(clusters::deletion(&text, first_end + 1, false), None);
+    }
+
+    #[test]
     fn a_group_crossing_rope_chunks_preserves_emoji_sequences() {
         let symbols = "👩‍💻🇨🇳".repeat(1200);
         let text = Rope::from(format!("甲{symbols}乙\n另起一行").as_str());
@@ -505,11 +513,11 @@ mod tests {
         h.assert_text(cx, Side::Left, "value:: \n");
         h.press(cx, UNDO);
         h.assert_text(cx, Side::Left, left);
-        h.update(cx, |view, _, cx| {
+        h.update(cx, |view, window, cx| {
             let editor = view.pane(Side::Left).editor.read(cx);
             assert_eq!(editor.selected_range(), range);
             assert!(editor.is_selection_reversed());
-            view.toggle_lock(Side::Left, cx);
+            view.toggle_lock(Side::Left, window, cx);
         });
         h.press(cx, BEFORE);
         h.assert_text(cx, Side::Left, left);

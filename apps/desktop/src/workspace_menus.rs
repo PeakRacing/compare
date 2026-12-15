@@ -408,9 +408,9 @@ mod tests {
 
         let captured = focus_gap(cx);
         h.update(cx, |view, window, cx| {
-            view.toggle_lock(Side::Right, cx);
+            view.toggle_lock(Side::Right, window, cx);
             view.run_nearby_action(captured, 1, Some(Side::Left), window, cx);
-            view.toggle_lock(Side::Right, cx);
+            view.toggle_lock(Side::Right, window, cx);
             view.run_nearby_action(captured, -1, None, window, cx);
         });
         h.assert_text(cx, Side::Left, &left.replacen("旧二🧪\n", "", 1));
