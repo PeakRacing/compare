@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  RUST_MIN_STACK: "33554432"
+
 jobs:
   bundle:
     runs-on: ${{ matrix.os }}
@@ -19,6 +22,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.100.1"
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "apps/desktop -> target"
@@ -28,7 +33,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-x11-dev libxcb1-dev libfontconfig1-dev libfreetype-dev liblzma-dev dpkg-dev
       - name: Build native desktop
-        run: cargo build --manifest-path apps/desktop/Cargo.toml --release --locked --bin Compare
+        run: cargo build --manifest-path apps/desktop/Cargo.toml --release --locked -j 2 --bin Compare
       - name: Package Windows executable and installer
         if: runner.os == 'Windows'
         shell: pwsh
@@ -45,6 +50,10 @@ jobs:
           New-Item -ItemType Directory -Path dist | Out-Null
           Copy-Item $exe dist/Compare.exe
           Copy-Item $installer dist/
+          Get-ChildItem dist/*.exe | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          } | Set-Content -Encoding ascii dist/SHA256SUMS.txt
       - name: Package and test Unix portable and installer
         if: runner.os != 'Windows'
         run: bash apps/desktop/packaging/package-unix.sh apps/desktop/target/release/Compare dist

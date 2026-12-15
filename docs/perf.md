@@ -1,5 +1,61 @@
 # Performance budgets and Windows measurements
 
+## GPUI Kit 1.0.0 on Windows x64, 2026-12-15
+
+The local working tree based on eddaa3a used Rust 1.100.1. The ordinary Release
+EXE was 54,824,448 bytes (SHA-256
+`0d7607e630d61ae9ac9a2fbc2d99509543e78ea5b30fa9a6229346c37ee51792`).
+The NSIS installer was 12,020,405 bytes. Desktop timing used a separate
+`windows-qa` Release on a background Win32 desktop at 960×600, 100% scale,
+Consolas 13, alignment on, wrapping, syntax and inline highlights off.
+Two rounds used fresh and reused profiles with the OS cache retained.
+A fresh profile does not measure system cold start.
+
+| Desktop observation | Samples | Median | P95 | Budget |
+| --- | ---: | ---: | ---: | ---: |
+| Fresh profile to home | 20 | 708.30 ms | 1021.44 ms | — |
+| Reused profile to home | 20 | 706.75 ms | 1068.79 ms | 1500 ms |
+| Forward 10 MiB file and empty peer to painted comparison | 20 | 161.16 ms | 223.57 ms | 400 ms |
+| Forward 100k-line pair to painted comparison | 20 | 143.43 ms | 203.58 ms | — |
+| Edit to painted diff including debounce | 40 | 97.47 ms | 104.24 ms | 250 ms |
+| Scroll handler | 140 | 0.006 ms | 0.0099 ms | 4 ms |
+| Scroll to paint | 140 | 6.79 ms | 9.36 ms | — |
+| 100k-line main RSS, 300 ms after paint | 20 | 135.31 MiB | 151.27 MiB | Max observed 151.39 MiB ≤ 180 MiB |
+| Process tree private bytes | 20 | 131.24 MiB | 147.04 MiB | — |
+
+The service benchmark alternated the retained local `pair_perf.exe` and
+the new Release in ABBA then BAAB order. The older executable has no verified
+source commit. These results cannot establish a framework-specific speedup.
+Initial comparison P95 was 2.97 ms at 10k lines and 2.03 ms at 100k lines
+(80 observations each, excluding decode). For 160 single-sided edits at 100k
+lines per executable, comparison median changed from 5.307 to 5.034 ms and
+P95 from 6.975 to 7.935 ms (+13.8%). The 20% improvement target was missed.
+The full-content folder benchmark used temporary nested fixtures on C: and
+verified the files afterwards. Eleven repeat scans had median/P95 415/508 ms
+at 10k and 4217/4925 ms at 100k. Cache state was uncontrolled.
+
+The CI workflow checks the backend on Windows pushes and pull requests.
+Manual CI runs also measure desktop budgets with the visual QA build.
+The native-only check requires two complete rounds. The default paired
+validator still requires historical Tauri and native results.
+
+```powershell
+$d = ".tmp/perf-" + [guid]::NewGuid().ToString("N")
+node scripts/qa/text-fixtures.mjs "$d/fixtures"
+cargo run --locked --release -p ccmp-service --example pair_perf -- "$d/fixtures" "$d/backend.json"
+python scripts/qa/backend-budget.py "$d/backend.json"
+cargo build --locked --release -p ccmp-fs --example scan_perf
+python scripts/qa/folder-scan-perf.py --binary target/release/examples/scan_perf.exe --output "$d/folder.json" --stages
+cargo build --locked --release --manifest-path apps/desktop/Cargo.toml --features windows-qa --bin Compare
+$exe = "apps/desktop/target/release/Compare.exe"
+python scripts/qa/paired-background.py --native $exe --fixtures "$d/fixtures" --output "$d/launch"
+python scripts/qa/paired-background.py --native $exe --fixtures "$d/fixtures" --output "$d/interactions" --interactions
+python scripts/qa/paired-budget.py --native-only $d
+cargo build --locked --release --manifest-path apps/desktop/Cargo.toml --bin Compare
+```
+
+## Historical paired check
+
 To verify the measured desktop gates from saved Windows samples, run
 `python scripts/qa/paired-budget.py .tmp/paired-home-dec8`. The command
 recalculates the statistics, checks paired trial order and edit versions, and

@@ -4,8 +4,13 @@ on:
   push:
     branches: [main, master]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 env:
+  RUST_MIN_STACK: "33554432"
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
 
@@ -28,6 +33,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: "1.100.1"
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
@@ -40,6 +46,24 @@ jobs:
 
       - name: Test shared workspace and CLI
         run: cargo test --locked --workspace --all-features
+
+      - name: Measure Release text comparisons on fixed Windows fixtures
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          node scripts/qa/text-fixtures.mjs perf/fixtures
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo run --release --locked -j 2 -p ccmp-service --example pair_perf -- perf/fixtures perf/backend.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python scripts/qa/backend-budget.py perf/backend.json
+
+      - name: Keep raw backend samples
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-backend-performance
+          path: perf/backend.json
+          if-no-files-found: warn
 
       - name: Exchange saved comparison paths with Linux GIO
         if: runner.os == 'Linux'
@@ -54,6 +78,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.100.1"
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "apps/desktop -> target"
@@ -83,6 +109,31 @@ jobs:
 
       - name: Build native visual QA executable
         run: cargo build --locked --release -j 2 --target x86_64-pc-windows-msvc --features windows-visual-qa --bin Compare
+
+      - name: Measure Windows startup, opening, memory, editing and scrolling
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          $exe = 'target/x86_64-pc-windows-msvc/release/Compare.exe'
+          node ../../scripts/qa/text-fixtures.mjs perf/fixtures
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python ../../scripts/qa/paired-background.py --native $exe --fixtures perf/fixtures --output perf/launch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python ../../scripts/qa/paired-background.py --native $exe --fixtures perf/fixtures --output perf/interactions --interactions
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python ../../scripts/qa/paired-budget.py --native-only perf | Tee-Object -FilePath perf/budget.json
+          exit $LASTEXITCODE
+
+      - name: Preserve Windows measurement receipts
+        if: always() && github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-desktop-performance
+          path: |
+            apps/desktop/perf/budget.json
+            apps/desktop/perf/*/summary.json
+            apps/desktop/perf/*/samples.jsonl
+          if-no-files-found: warn
 
       - name: Verify native installer registration, upgrade and user-file preservation
         shell: pwsh
@@ -218,6 +269,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.100.1"
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "apps/desktop -> target"

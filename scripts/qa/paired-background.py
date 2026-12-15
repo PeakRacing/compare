@@ -244,13 +244,13 @@ def summarize(raw):
     return {
         arm: {key: statistics_for([get(row) for row in raw if row["arm"] == arm])
               for key, get in fields.items()}
-        for arm in ("tauri", "native")
+        for arm in dict.fromkeys(row["arm"] for row in raw)
     }
 
 
 def summarize_interactions(raw):
     results = {}
-    for arm in ("tauri", "native"):
+    for arm in dict.fromkeys(row["arm"] for row in raw):
         runs = [row["interaction_session"]["interactions"] for row in raw if row["arm"] == arm]
         edits = [sample for run in runs for sample in run["edits"]]
         scrolls = [sample for run in runs for sample in run["scrolls"]]
@@ -272,7 +272,8 @@ def fixture(root, names, counts):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("tauri", "native", "fixtures", "output"):
+    parser.add_argument("--tauri", type=Path, help="Optional historical Tauri QA executable for A/B runs")
+    for name in ("native", "fixtures", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--trials", type=int, help="Per application per round (10 startup or 1 interaction by default)")
     parser.add_argument("--interactions", action="store_true", help="Measure 20 edits and 70 scrolls per trial")
@@ -282,7 +283,8 @@ def main():
     trials = args.trials if args.trials is not None else (1 if args.interactions else 10)
     if trials <= 0:
         parser.error("--trials must be positive")
-    apps = {arm: getattr(args, arm).resolve(strict=True) for arm in ("tauri", "native")}
+    arms = ("tauri", "native") if args.tauri else ("native",)
+    apps = {arm: getattr(args, arm).resolve(strict=True) for arm in arms}
     binaries = {arm: {"path": str(exe), "sha256": digest(exe),
                       "qa_binary_bytes": exe.stat().st_size} for arm, exe in apps.items()}
     fixtures = args.fixtures.resolve(strict=True)
@@ -299,7 +301,7 @@ def main():
     output.mkdir(parents=True)
     receipts = output / "samples.jsonl"
     raw = []
-    orders = (("tauri", "native"), ("native", "tauri"))
+    orders = (arms, arms[::-1])
     with receipts.open("w", encoding="utf-8") as stream:
         for round_id, order in enumerate(orders, 1):
             for index in range(1, trials + 1):
