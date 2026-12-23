@@ -308,7 +308,9 @@ def inspect(hwnd, pid, report, kind, left, right, copy):
             expected = codecs.BOM_UTF8 + (PREFIX + MIXED).encode("utf-8")
             wait_for("normal save preserves original BOM and mixed EOL", lambda: file_bytes(left),
                      lambda data: data == expected)
-            wait_for("the workbench has acknowledged the save", lambda: view.button("Close"))
+            # The window chrome and the transient notice can both expose "Close".
+            wait_for("the workbench has acknowledged the save", lambda: view.button(SAVE_ALL),
+                     lambda node: node is not None and not node.CurrentIsEnabled)
             checks.append("Saved Chinese and emoji with UTF-8 BOM and exact mixed EOL")
 
             view.edit("本地 ")
