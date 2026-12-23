@@ -261,11 +261,44 @@ class SaveWindow:
         self.check_target(field)
         text = ct.create_unicode_buffer(str(target))
         written = ct.c_size_t()
-        checked(send(field, 0x000C, 0, ct.addressof(text), 0x0002, 2000,
-                     ct.byref(written)))  # WM_SETTEXT
-        assert written.value and field_text(field) == str(target)
-        self.check_target(ok)
-        self.post(hwnd, 0x0111, 1, ok)  # WM_COMMAND, IDOK
+        def submit():
+            self.check_target(field)
+            if suggested_name:
+                assert not target.exists()
+                # A direct WM_SETTEXT can leave the shell's selected file unchanged.
+                # Replace the selection so the edit sends change notifications.
+                checked(send(field, 0x00B1, 0, -1, 0x0002, 2000, ct.byref(written)))  # EM_SETSEL
+                checked(send(field, 0x00C2, 1, ct.addressof(text), 0x0002, 2000,
+                             ct.byref(written)))  # EM_REPLACESEL
+                time.sleep(0.35)  # Let the shell process its selection change.
+            else:
+                checked(send(field, 0x000C, 0, ct.addressof(text), 0x0002, 2000,
+                             ct.byref(written)))  # WM_SETTEXT
+                assert written.value
+            assert field_text(field) == str(target)
+            self.check_target(ok)
+            self.post(hwnd, 0x0111, 1, ok)  # WM_COMMAND, IDOK
+
+        submit()
+        if suggested_name:
+            popup = bind(user, "GetLastActivePopup", w.HWND, w.HWND)
+
+            def result():
+                if dialogue() is None:
+                    return "closed"
+                modal = popup(hwnd)
+                if modal and modal != hwnd and owns(modal, self.pid) and window_visible(modal):
+                    if get_item(modal, 6) and get_item(modal, 7):
+                        return modal
+
+            modal = wait_for("Save As result", result)
+            if modal != "closed":
+                # Never accept an overwrite. The first shell selection may
+                # have raced the initial folder load. Reject it before retry.
+                self.post(modal, 0x0111, 7, get_item(modal, 7))  # IDNO
+                wait_for("prompt dismissed", lambda: not window_visible(modal))
+                assert dialogue() == hwnd and not target.exists()
+                submit()
         if select_directory:
             # The shell can first navigate into a typed directory. Confirm
             # again only after its address bar shows the exact target.
