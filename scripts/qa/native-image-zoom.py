@@ -7,6 +7,7 @@ import sys
 import traceback
 
 from PIL import Image
+from comtypes import COMError
 from background_desktop import background_process
 
 
@@ -103,11 +104,21 @@ def inspect(hwnd, pid, report, profile):
         states.append(f"rendered mask: {expected} changed pixels")
 
     def toggle(name, enabled):
-        control = save["wait_for"](name, lambda: window.button(name))
-        pattern = control.GetCurrentPattern(window.uia.UIA_TogglePatternId).QueryInterface(
-            window.uia.IUIAutomationTogglePattern)
-        assert pattern.CurrentToggleState == int(enabled), name
-        pattern.Toggle()
+        def apply():
+            control = window.button(name)
+            if control is None:
+                return False
+            try:
+                pattern = control.GetCurrentPattern(window.uia.UIA_TogglePatternId).QueryInterface(
+                    window.uia.IUIAutomationTogglePattern)
+                assert pattern.CurrentToggleState == int(enabled), name
+                pattern.Toggle()
+            except COMError as error:
+                if (error.hresult & 0xFFFFFFFF) != save["UIA_E_ELEMENTNOTAVAILABLE"]:
+                    raise
+                return False
+            return True
+        save["wait_for"](name + " toggled", apply)
 
     try:
         expect("1 / 800 different pixels (0.13%)")

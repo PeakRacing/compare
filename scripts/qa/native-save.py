@@ -121,7 +121,18 @@ class SaveWindow:
                 self.uia.IUIAutomationInvokePattern
             )
 
-        wait_for(name + " enabled", invoke_pattern).Invoke()
+        def invoke():
+            pattern = wait_for(name + " enabled", invoke_pattern)
+            try:
+                pattern.Invoke()
+            except COMError as error:
+                # A re-render can replace the button between lookup and Invoke.
+                if (error.hresult & 0xFFFFFFFF) != UIA_E_ELEMENTNOTAVAILABLE:
+                    raise
+                return False
+            return True
+
+        wait_for(name + " clicked", invoke)
 
     def editor(self, side="Left"):
         candidates = self.elements(side + " text editor", self.uia.UIA_EditControlTypeId)
