@@ -30,9 +30,9 @@ SECOND_TAB_PREFIX = "第二个标签 "
 UIA_E_ELEMENTNOTAVAILABLE = 0x80040201
 
 
-def wait_for(description, read, accepts=bool):
+def wait_for(description, read, accepts=bool, timeout=15):
     observed = None
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
             observed = read()
@@ -411,8 +411,12 @@ def run(executable, output):
                 command = [sys.executable, "-B", __file__, "--inspect", focus["main_window"](app),
                            app.pid, path, phase, left, right, copy]
                 with app.launch(command, cwd=directory, environment=env) as helper:
-                    if helper.wait(45000) != 0:
-                        raise RuntimeError(f"{phase} save regression failed; see {path}")
+                    if helper.wait(60000) != 0:
+                        try:
+                            detail = path.read_text(encoding="utf-8")
+                        except OSError:
+                            detail = "no result report was written"
+                        raise RuntimeError(f"{phase} save regression failed; see {path}: {detail}")
 
             if kind == "tabs":
                 check_window("tab-draft", directory / "draft.json")

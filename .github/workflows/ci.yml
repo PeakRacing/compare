@@ -213,6 +213,14 @@ jobs:
       - name: Verify native save conflict and encoding recovery
         run: python ../../scripts/qa/native-save.py --executable target/x86_64-pc-windows-msvc/release/Compare.exe --output save-results
 
+      - name: Preserve Windows save regression results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-save-results
+          path: apps/desktop/save-results/**/result.json
+          if-no-files-found: warn
+
       - name: Preserve failed Windows folder frames
         if: failure()
         uses: actions/upload-artifact@v4
