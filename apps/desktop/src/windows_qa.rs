@@ -43,6 +43,8 @@ pub(crate) struct BackgroundQa {
     capture_masks: bool,
     #[cfg(feature = "windows-visual-qa")]
     captured_mask: Option<u64>,
+    #[cfg(feature = "windows-visual-qa")]
+    syntax_settled: std::cell::Cell<bool>,
 }
 
 impl BackgroundQa {
@@ -72,6 +74,8 @@ impl BackgroundQa {
                 == Some(OsStr::new("1")),
             #[cfg(feature = "windows-visual-qa")]
             captured_mask: None,
+            #[cfg(feature = "windows-visual-qa")]
+            syntax_settled: std::cell::Cell::new(false),
             measure_interactions: std::env::var_os("CCMP_QA_INTERACTIONS").as_deref()
                 == Some(OsStr::new("1")),
         }))
@@ -171,6 +175,15 @@ impl BackgroundQa {
             }) = active
                 && let Some(pair) = painted_pair(view.read(cx), window, cx)
             {
+                #[cfg(feature = "windows-visual-qa")]
+                if std::env::var_os("CCMP_QA_REQUIRE_SYNTAX").as_deref() == Some(OsStr::new("1"))
+                    && !self.syntax_settled.replace(true)
+                {
+                    // Parsing is complete, but the normal editor can still be
+                    // showing the preceding unstyled frame. Capture one frame later.
+                    self.watch(window, cx, false);
+                    return;
+                }
                 let mut marker = json!({ "frame": self.frame(window), "pair": pair });
                 if std::env::var_os("CCMP_QA_GROUPED_TABS").as_deref() == Some(OsStr::new("1")) {
                     marker["tabs"] = workbench
