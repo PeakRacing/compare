@@ -1,0 +1,6 @@
+{
+  "v0.1.0": {
+    "zh": "首个公开版本。支持双栏编辑、三方合并、目录与归档比较、图片和十六进制视图，以及多编码安全保存。",
+    "en": "First public release with side-by-side editing, three-way merge, folder and archive comparison, image and hex views, and encoding-aware saves."
+  }
+}

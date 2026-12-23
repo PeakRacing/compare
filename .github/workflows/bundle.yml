@@ -5,6 +5,7 @@ on:
   push:
     branches: [main, master]
     tags: ["v*"]
+    paths-ignore: ["site/**", "scripts/*website.py", "scripts/publish_desktop.py", "scripts/qa/website.cjs", "README*.md", ".github/workflows/pages.yml"]
 
 permissions:
   contents: read

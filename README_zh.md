@@ -2,6 +2,8 @@
 
 **简体中文** | [English](README.md)
 
+[官网](https://peakracing.github.io/compare/) · [下载中心](https://peakracing.github.io/compare/#downloads) · [更新日志](https://github.com/PeakRacing/compare/releases)
+
 [![CI](https://github.com/PeakRacing/compare/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/PeakRacing/compare/actions/workflows/ci.yml)
 [![Bundle native desktop](https://github.com/PeakRacing/compare/actions/workflows/bundle.yml/badge.svg?branch=main)](https://github.com/PeakRacing/compare/actions/workflows/bundle.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
@@ -28,7 +30,7 @@ Compare 是一款使用 Rust 和 GPUI 构建的原生桌面文件比较与合并
 
 ## 下载
 
-构建产物由 **Bundle native desktop** 工作流生成。进入对应运行记录后，可在 **Artifacts** 中下载各平台文件。
+在[官网下载中心](https://peakracing.github.io/compare/#downloads)选择安装版或便携版。通过验证的文件和 SHA-256 校验清单发布在 [GitHub Releases](https://github.com/PeakRacing/compare/releases)，无需登录即可下载。Windows x64 优先发布，其他平台通过验证后陆续开放。
 
 | 平台 | 便携版 | 安装版 |
 | --- | --- | --- |

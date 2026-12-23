@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Compare · 文件比较与合并</title>
+<meta name="description" content="Compare files and folders, merge changes and preserve encodings. 开源桌面文件比较与合并工具。">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<script defer src="versions.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<header><nav class="wrap">
+<a class="brand" href="./"><img src="icon.png" alt="" width="38" height="38">Compare</a>
+<a href="#features" data-en="Features">功能</a>
+<a href="#downloads" data-en="Download">下载</a>
+<a href="#changes" data-en="Changelog">更新日志</a>
+<a href="#guide" data-en="Guide">使用指南</a>
+<a href="https://github.com/PeakRacing/compare">GitHub ↗</a>
+<button id="language">English</button>
+<button id="theme" aria-label="切换主题"><svg viewBox="0 0 24 24"><path d="M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z"/></svg></button>
+</nav></header>
+<main class="wrap">
+<section class="hero">
+<div class="intro">
+<div class="eyebrow" data-en="Open source desktop diff & merge">开源桌面文件比较与合并工具</div>
+<h1><span data-en="Compare side by side.">并排看差异，</span><br><strong data-en="Merge by block.">按段合并改动。</strong></h1>
+<p data-en="Drop in files or folders to see what changed. Copy a block with one click and undo it anytime.">拖入文件或文件夹，直接查看变化。<br>点一下箭头就能复制整段改动，随时可以撤销。</p>
+<div id="primary"><a class="action" href="#downloads">查看下载 ↓</a></div>
+<small id="platform"></small>
+</div>
+<div class="stage">
+<figure aria-label="Compare">
+<div class="app"><img src="icon.png" width="22" height="22" alt="">Compare <span data-en="Comparison demo">比较演示</span><b id="count"></b></div>
+<div class="pair files"><div><small data-en="Left">左侧</small> local.ini</div><div>⇄</div><div><small data-en="Right">右侧</small> server.ini</div></div>
+<div class="editor">
+<div class="pair"><div>[network]</div><div></div><div>[network]</div></div>
+<div class="pair diff" id="network">
+<div>timeout = <mark>15</mark><br>retries = <mark>2</mark></div><div><i>→</i><i>←</i></div><div>timeout = <mark>30</mark><br>retries = <mark>4</mark></div>
+</div>
+<div class="pair"><div>[output]</div><div></div><div>[output]</div></div>
+<div class="pair diff" id="logging"><div>log = <mark>info</mark></div><div><i>→</i><i>←</i></div><div>log = <mark>warn</mark></div></div>
+<div class="pair"><div>mode = auto</div><div></div><div>mode = auto</div></div>
+<svg id="cursor" viewBox="0 0 24 28" aria-hidden="true"><path d="M2 2 21 16 12 17 7 25Z"/></svg>
+</div>
+<figcaption><span id="caption"></span><small>UTF-8 · LF</small></figcaption>
+</figure>
+<div class="player"><button id="play"></button><button id="restart" data-en="↺ Replay">↺ 重播</button><div class="track"><div></div></div><time>0:00 / 0:12</time></div>
+</div>
+</section>
+<section id="features"><h2 data-en="From a single line to a whole project">从一行文字到整个项目</h2>
+<div class="features">
+<article><code>01 / TEXT</code><h3 data-en="Compare and merge">文本与三方合并</h3><p data-en="Review changes side by side or resolve conflicts in a dedicated result pane. Keep the original encoding, BOM and line endings on save.">并排编辑，或在独立的结果栏处理三方冲突。支持 UTF-8、GB2312 等编码，保存时保留编码、BOM 和换行风格。</p></article>
+<article><code>02 / TREE</code><h3 data-en="Folders and archives">目录与归档</h3><p data-en="Spot additions, edits and missing files in a tree or flat list. Inspect ZIP and TAR archives.">树形和扁平列表区分新增、修改、缺失与类型冲突。支持比较 ZIP 和 TAR 归档。</p></article>
+<article><code>03 / PIXELS</code><h3 data-en="Images and binary files">图片与二进制</h3><p data-en="Zoom in on pixel differences or jump to a byte offset in the hex view.">放大查看像素差异，或在十六进制视图中按字节偏移定位变化。</p></article>
+<article><code>04 / VCS</code><h3 data-en="Version control">版本控制</h3><p data-en="Inspect local changes in Git, Mercurial, Subversion, Bazaar, Darcs and CVS.">直接查看 Git、Mercurial、Subversion、Bazaar、Darcs 和 CVS 工作副本的改动。</p></article>
+</div></section>
+<section id="downloads"><h2 data-en="Download Compare">下载 Compare</h2>
+<div id="packages"></div>
+<p data-en="Portable builds need no installer. Linux requires compatible system libraries. macOS builds are ad-hoc signed and not notarized.">便携版无需安装。Linux 需要兼容的系统库。macOS 应用采用临时签名，安装包未公证。</p>
+<a href="https://github.com/PeakRacing/compare/releases" data-en="All releases ↗">全部版本 ↗</a></section>
+<section id="changes"><h2 data-en="Changelog">更新日志</h2><div id="history"></div></section>
+<section id="guide"><h2 data-en="Getting started">使用指南</h2>
+<details open><summary data-en="How do I start a comparison?">如何开始比较？</summary><p data-en="Drop two files or two folders into any two slots. Use the third slot for a three-way comparison.">将两个文件或两个文件夹拖入任意两个位置，自动开始比较。需要三方比较时加入第三项。</p></details>
+<details><summary data-en="How do I merge a change?">如何合并一段改动？</summary><p data-en="Click the arrow pointing to the destination. Review the result before saving. Undo reverses the last edit.">点击指向目标栏的箭头，检查结果后再保存。使用撤销可恢复上一次编辑。</p></details>
+<details><summary data-en="Can I ignore line endings?">可以忽略换行符差异吗？</summary><p data-en="Compare ignores LF, CRLF and CR differences by default. Turn on strict comparison to distinguish them. Select an encoding per pane if detection fails.">默认忽略 LF、CRLF 和 CR 的区别，需要区分时开启严格比较。乱码时可在每栏单独选择编码。</p></details></section>
+</main>
+<footer class="wrap"><b>Compare</b><a href="https://github.com/PeakRacing/compare/issues" data-en="Feedback ↗">问题反馈 ↗</a><a href="https://github.com/PeakRacing/compare/blob/main/LICENSE">Apache-2.0</a></footer>
+</body></html>

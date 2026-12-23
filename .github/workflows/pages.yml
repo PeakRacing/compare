@@ -1,0 +1,86 @@
+name: Compare website
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Optional verified release tag (leave empty to refresh the site)'
+        type: string
+  push:
+    branches: [main]
+    paths: ['site/**', 'scripts/website.py', 'scripts/publish_desktop.py', 'scripts/test_website.py', 'scripts/qa/website.cjs', '.github/workflows/pages.yml', 'assets/icon-source.png']
+  workflow_run:
+    workflows: [CI, Bundle native desktop]
+    types: [completed]
+  release:
+    types: [published, edited]
+
+concurrency:
+  group: compare-pages
+  cancel-in-progress: false
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && startsWith(github.event.workflow_run.head_branch, 'v'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - run: |
+          python scripts/test_website.py
+          python scripts/website.py --offline
+          npm install --no-save --no-package-lock playwright-core@1.61.0
+          npx playwright-core install chromium --only-shell
+          node scripts/qa/website.cjs
+
+  build:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      ready: ${{ steps.site.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Publish tested platforms
+        if: github.event_name == 'workflow_run' || inputs.tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+        run: python scripts/publish_desktop.py "$TAG"
+      - id: site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(gh api repos/$GITHUB_REPOSITORY/releases --jq 'length')" = 0 ]; then
+            echo "Waiting for the first verified Windows release"
+            exit 0
+          fi
+          python scripts/website.py
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.site.outputs.ready == 'true'
+        with:
+          path: .tmp/pages
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@v4

@@ -2,6 +2,8 @@
 
 [简体中文](README_zh.md) | **English**
 
+[Website](https://peakracing.github.io/compare/) · [Downloads](https://peakracing.github.io/compare/#downloads) · [Release notes](https://github.com/PeakRacing/compare/releases)
+
 [![CI](https://github.com/PeakRacing/compare/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/PeakRacing/compare/actions/workflows/ci.yml)
 [![Bundle native desktop](https://github.com/PeakRacing/compare/actions/workflows/bundle.yml/badge.svg?branch=main)](https://github.com/PeakRacing/compare/actions/workflows/bundle.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
@@ -28,7 +30,7 @@ Compare is under active development. Windows x64 has completed Release builds, a
 
 ## Download
 
-Build artifacts are produced by the **Bundle native desktop** workflow. Open a workflow run and download the platform files from **Artifacts**.
+Choose an installer or portable build on the [download page](https://peakracing.github.io/compare/#downloads). Verified files and SHA-256 checksums are available on [GitHub Releases](https://github.com/PeakRacing/compare/releases) without signing in. Windows x64 ships first. Other platforms appear as they pass verification.
 
 | Platform | Portable | Installer |
 | --- | --- | --- |
