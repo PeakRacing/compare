@@ -243,10 +243,19 @@ class SaveWindow:
             enum_children(hwnd, visit, 0)
             return fields
 
-        matching = wait_for("the file name field",
-                            lambda: [control for control in edit_fields()
-                                     if (control_id(control) in (1148, 1152) if suggested_name is None
-                                         else field_text(control) == suggested_name)])
+        # Save As can omit the extension in its initial value. Never rely
+        # on localized labels, and verify the complete replacement path below.
+        def fields():
+            return [(control, control_id(control), field_text(control) if suggested_name else None)
+                    for control in edit_fields()]
+
+        def matches(items):
+            if suggested_name:
+                names = {suggested_name, Path(suggested_name).stem}
+                return [control for control, _, value in items if value in names]
+            return [control for control, item, _ in items if item in (1148, 1152)]
+
+        matching = matches(wait_for("the file name field", fields, matches))
         assert len(matching) == 1, matching
         field = matching[0]
         self.check_target(field)
