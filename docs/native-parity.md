@@ -30,7 +30,7 @@ Windows Release 的 GPUI 工作区回归从保存对话框写出会话，再通�
 
 修复后的 Windows 原生主程序 Release 回归 492 项通过，11 项按默认配置忽略。独立对齐宿主 5 项通过，包含接近第十万行的双栏 Unicode 编辑、三方空行与真实空行区分、自动换行和撤销。2026-12-09 在 Windows 主机的临时目录成功创建 NTFS 联接点，目录预览、保存复核和批量比较限额三项专项全部通过。随后执行一次完整的根工作区回归，333 项通过、0 项失败、19 项按默认配置忽略。[原生主程序](../.tmp/native-current-full.log) · [对齐宿主](../.tmp/aligned-current-full.log) · [联接点专项](../.tmp/current-junction-dec9.log) · [Windows 工作区全量](../.tmp/windows-workspace-dec9.log)
 
-本次共享导入器修复了 CR 分行的 `.meldcmp` 被误报为缺少比较类型的问题。Windows 回归从磁盘读取带 BOM 的纯 CR 及混合换行文件，核对两侧路径、中文标签、文本视图与解码器。另用本机 Meld 附带的 GIO 对 CR 分行样本完成双向 URI 交换，读取了两个不同的原始文件。[配置与文件导入测试](../.tmp/meldcmp-eol-tests.log) · [Meld GIO 实测](../.tmp/meldcmp-eol-gio.log)
+本次共享导入器修复了 CR 分行的 `.meldcmp` 被误报为缺少比较类型的问题。Windows 回归从磁盘读取带 BOM 的纯 CR 及混合换行文件，核对两侧路径、中文标签、文本视图与解码器。另用本机 GIO 动态库对 CR 分行样本完成双向 URI 交换，读取了两个不同的原始文件。[配置与文件导入测试](../.tmp/meldcmp-eol-tests.log) · [GIO 实测](../.tmp/meldcmp-eol-gio.log)
 
 修复已编入 Windows x64 Release。便携 EXE 为 51,687,936 字节，与 7-Zip 从 11,167,879 字节的普通 NSIS 中提取的载荷摘要一致。临时目录安装测试从上一版载荷升级，完成 8 项检查，覆盖升级中断回滚、带锁卸载和用户文件保留。本轮使用无窗口版本命令验证已安装程序启动，交互与性能记录仍对应此前的 QA 构建。[新版清单](../.tmp/native-meldcmp-eol-package-x64/package.json) · [安装验收](../.tmp/qa-native-parity/native-install-49b083467ea84f4888bfcceeb3be6953/result.json)
 
@@ -46,7 +46,7 @@ Unix CI 在成功链接后运行 `python3 ../../scripts/check-native-launcher.py
 
 共享服务启用全部功能后，Ubuntu WSL2 在 Linux 临时文件系统上通过 123 项库测试和 5 项文件会话测试。覆盖原生 UTF-8 与网页 UTF-16 增量编辑后相同的 BOM 和混合换行、失效版本与只读目标的段复制拦截、旧标签保存冲突、替换前目录符号链接被改指，以及归档成员另存或关闭后的独立释放。默认跳过的 3 项为十六进制导航、尾部索引与十万项目录分页手动基准。Linux 本机构建与复跑命令为 `cargo test --locked -p ccmp-service --all-features --lib --test text_sessions`。[共享服务实跑](../.tmp/linux-ccmp_service-feebd24e0274574f.log) · [文档会话实跑](../.tmp/linux-text_sessions-e64b2499dedfd263.log)
 
-目录比较在 Ubuntu WSL2 的 Linux 临时文件系统上通过 38 项，涵盖大小写匹配、Unicode 排序、符号链接替换以及扫描限制。配置通过 27 项，最近记录通过 2 项。另用 Ubuntu 系统 GIO 和 Windows 安装的 Meld 自带 GIO 分别完成双向 URI 交换，验证中文、空格、分号、井号、百分号及末尾点不会使两个文件混淆。Linux CI 已加入系统 GIO 回归。[目录](../.tmp/linux-ccmp_fs-ed851e4971369169.log) · [配置](../.tmp/linux-ccmp_config-7312276208f76b43.log) · [最近记录](../.tmp/linux-recent_decoders-9d24b9f0e587523d.log) · [Linux GIO](../.tmp/linux-meld_gio-2fdc16e1756c7aaf.log) · [Windows GIO](../.tmp/win-gio-current-dec8.log)
+目录比较在 Ubuntu WSL2 的 Linux 临时文件系统上通过 38 项，涵盖大小写匹配、Unicode 排序、符号链接替换以及扫描限制。配置通过 27 项，最近记录通过 2 项。另用 Ubuntu 系统 GIO 和 Windows 上配置的 GIO 动态库分别完成双向 URI 交换，验证中文、空格、分号、井号、百分号及末尾点不会使两个文件混淆。Linux CI 已加入系统 GIO 回归。[目录](../.tmp/linux-ccmp_fs-ed851e4971369169.log) · [配置](../.tmp/linux-ccmp_config-7312276208f76b43.log) · [最近记录](../.tmp/linux-recent_decoders-9d24b9f0e587523d.log) · [Linux GIO](../.tmp/linux-gio_interchange-2fdc16e1756c7aaf.log) · [Windows GIO](../.tmp/win-gio-current-dec8.log)
 
 当前工作树使用 Rust 1.99.1 和 Zig 在 Windows 上交叉链接为 Linux x64 ELF，再由本机 Ubuntu WSL2 执行。差异与合并核心 51 项通过，文件读写 22 项通过，零失败、零跳过。覆盖行内差异、三方合并、编码、混合换行和原子替换。此项运行范围为两个库。在有 Rust 的 Linux 主机，等价入口为 `cargo test --locked -p ccmp-core -p ccmp-io --lib`。[交叉构建](../.tmp/linux-core-dec8.log) · [核心测试](../.tmp/linux-core-dec8-run.log) · [文件读写测试](../.tmp/linux-io-dec8-run.log)
 
@@ -255,9 +255,9 @@ Windows 非前台桌面以同一份源码的 Release 验证构建完成 17 个�
 
 Tauri 首页与原生版一样默认显示三个输入槽。Windows WebView2 用例从右侧开始，随后添加中间文件，验证自动打开双栏；再从双栏追加左侧文件，验证中间文件成为三方结果。另一次从中间开始，批量拖入两份文件后核对三栏实际内容。目录样本验证中间选择目录后文件按钮禁用、混入文件时原选择保留，以及三个目录按槽位顺序自动打开。本轮通过 18 项 WebDriver 检查，拖放事件由测试程序投递到非前台窗口。[首页截图](../.tmp/three-slot-auto-home-1206/home-light-en.png) · [实窗报告](../.tmp/three-slot-auto-home-1206/webdriver.json)
 
-### 2026-12-06 Meld 会话中的本地文件路径
+### 2026-12-06 保存的会话中的本地文件路径
 
-共享读取器接受 `FILE:///C:/…`、`FiLe:/C:/…` 和使用 localhost 的本地文件 URI。Windows 回归调用本机 Meld 的 GIO 读取普通写法与混合大小写写法，两次均核对了两个临时文件的实际字节，包括一个以点结尾的文件名。原生工作区另行导出并重开双栏和三方会话，核对各栏正文、手动 GB2312 与 UTF-16BE，以及自动识别的 UTF-16LE。十六进制和版本库会话重开用例也通过。[GIO 互读用例](../crates/ccmp-config/tests/meld_gio.rs) · [工作区回归](../apps/native-prototype/src/workbench_tests.rs)
+共享读取器接受 `FILE:///C:/…`、`FiLe:/C:/…` 和使用 localhost 的本地文件 URI。Windows 回归调用本机 GIO 动态库读取普通写法与混合大小写写法，两次均核对了两个临时文件的实际字节，包括一个以点结尾的文件名。原生工作区另行导出并重开双栏和三方会话，核对各栏正文、手动 GB2312 与 UTF-16BE，以及自动识别的 UTF-16LE。十六进制和版本库会话重开用例也通过。[GIO 互读用例](../crates/ccmp-config/tests/gio_interchange.rs) · [工作区回归](../apps/native-prototype/src/workbench_tests.rs)
 
 ### 2026-12-06 按指定格式读取文件
 
@@ -390,7 +390,7 @@ Windows 非输入桌面另行通过四项工作区回归，覆盖 10 万行双�
 
 同日补测了新旧配置混读。先复现了未知比较类型使整个设置文件读取失败，再验证原生版按条目恢复有效记录。用例覆盖未知类型、空条目、缺少路径、整个历史字段类型错误，以及保留字体大小、有效记录顺序和磁盘上的原配置字节。工作区重启用例在列表开头插入未知类型，并实际打开后续双栏和三方记录。配置回归 29 项通过，另有 1 项默认跳过；工作区最近记录回归 8 项通过。[当前便携 EXE](../.tmp/qa-native-parity/f-history-recovery/windows-x64/CodeComparison-Native-0.1.0-x64-portable.exe) · [配置测试](../.tmp/native-history-recovery-config.log) · [工作区测试](../.tmp/native-history-recovery-workspace.log)
 
-原生配置现在按栏读取显式 `auto` 和手动解码器，沿用已保存比较文件的编码名称解析。历史记录含无法识别或类型错误的可选编码字段时，仍能恢复路径、比较模式和其余配置。工作区重启测试验证从最近记录恢复双栏与三方比较，并核对自动识别的 UTF-16LE、手动 EUC-CN 与 UTF-16BE 的实际文本。配置测试通过 28 项，另有 1 项依赖已安装 Meld 的互读测试默认跳过；原生最近记录专项通过 8 项。[配置回归](../.tmp/native-recent-auto-config.log) · [工作区回归](../.tmp/native-recent-auto-decoders.log)
+原生配置现在按栏读取显式 `auto` 和手动解码器，沿用已保存比较文件的编码名称解析。历史记录含无法识别或类型错误的可选编码字段时，仍能恢复路径、比较模式和其余配置。工作区重启测试验证从最近记录恢复双栏与三方比较，并核对自动识别的 UTF-16LE、手动 EUC-CN 与 UTF-16BE 的实际文本。配置测试通过 28 项，另有 1 项依赖 GIO 的互读测试默认跳过；原生最近记录专项通过 8 项。[配置回归](../.tmp/native-recent-auto-config.log) · [工作区回归](../.tmp/native-recent-auto-decoders.log)
 
 [Windows x64 便携程序](../.tmp/qa-native-parity/f-recent-profile/windows-x64/CodeComparison-Native-0.1.0-x64-portable.exe) 为 51,552,256 字节，SHA-256 为 `FF5EFC46A4EE691B35AF1E992422C38FC227F16277B3BFE69791C02843DC8741`。
 
@@ -445,7 +445,7 @@ Windows 上使用 MSYS2 CVS 1.11.23 创建临时本地仓库和两份检出。�
 
 ### 从分行保存的 .meldcmp 恢复比较
 
-两个界面使用的解析器现在支持 INI 缩进续行。导入保留 URI 顺序、转义的分号和逐栏解码器；首位或中间的空 URI 会在分派工作区前报错，列表末尾的单个分隔符仍可读取。原生无窗专项分别恢复单行双栏、单行三栏和分行三栏，检查自动识别 UTF-16LE、手动 GB2312 和 UTF-16BE 的实际编辑器内容。另以本机 Meld GIO 双向验证现有文件 URI 的兼容性。[修复前的两项失败](../.tmp/qa-native-parity/f-meldcmp-uris/before.log) · [原生恢复专项](../.tmp/qa-native-parity/f-meldcmp-uris/native-saved.log) · [Meld GIO 互读](../.tmp/qa-native-parity/f-meldcmp-uris/gio.log)
+两个界面使用的解析器现在支持 INI 缩进续行。导入保留 URI 顺序、转义的分号和逐栏解码器；首位或中间的空 URI 会在分派工作区前报错，列表末尾的单个分隔符仍可读取。原生无窗专项分别恢复单行双栏、单行三栏和分行三栏，检查自动识别 UTF-16LE、手动 GB2312 和 UTF-16BE 的实际编辑器内容。另以本机 GIO 动态库双向验证现有文件 URI 的兼容性。[修复前的两项失败](../.tmp/qa-native-parity/f-meldcmp-uris/before.log) · [原生恢复专项](../.tmp/qa-native-parity/f-meldcmp-uris/native-saved.log) · [GIO 互读](../.tmp/qa-native-parity/f-meldcmp-uris/gio.log)
 
 ### 目录列表中的展开与标记控件
 
@@ -497,7 +497,7 @@ Windows 枚举到一台 3440×1440、100% 缩放的显示器。960×600 的原�
 
 当前工作树使用 `cargo test --locked --offline --release --workspace --target x86_64-pc-windows-msvc` 复跑，292 项通过，0 项失败，6 项默认跳过。其中 7 项 CLI 测试直接启动 `ccmp`，检查二进制统计、GB2312 与 UTF-8 对照、换行选项、差异输出和三方合并退出码。另有 7 项 Tauri 后端测试。工作区与原生应用使用独立的 Cargo 清单。[工作区日志](../.tmp/qa-native-parity/f-backend-regression/workspace.log)
 
-另行通过 7 项 Windows 专项。Meld 使用安装版 GIO 往返读写文件路径；Subversion 使用真实本地仓库验证工作副本、冲突和替换文件的 BASE 内容，覆盖服务与原生标签。三项回收站用例验证共享层的文件与目录恢复、原生文本删除后保留草稿，以及目录比较内复制和回收后的状态。上述测试仅操作临时样本。[Meld](../.tmp/qa-native-parity/f-backend-regression/meld.log) · [Subversion 服务](../.tmp/qa-native-parity/f-backend-regression/svn-service.log) · [原生版本库](../.tmp/qa-native-parity/f-backend-regression/svn-native.log) · [共享回收站](../.tmp/qa-native-parity/f-backend-regression/recycle-service.log) · [文本回收](../.tmp/qa-native-parity/f-backend-regression/recycle-native-file.log) · [目录回收](../.tmp/qa-native-parity/f-backend-regression/recycle-native-folder.log)
+另行通过 7 项 Windows 专项。GIO 互读测试往返读写文件路径；Subversion 使用真实本地仓库验证工作副本、冲突和替换文件的 BASE 内容，覆盖服务与原生标签。三项回收站用例验证共享层的文件与目录恢复、原生文本删除后保留草稿，以及目录比较内复制和回收后的状态。上述测试仅操作临时样本。[GIO 互读](../.tmp/qa-native-parity/f-backend-regression/gio.log) · [Subversion 服务](../.tmp/qa-native-parity/f-backend-regression/svn-service.log) · [原生版本库](../.tmp/qa-native-parity/f-backend-regression/svn-native.log) · [共享回收站](../.tmp/qa-native-parity/f-backend-regression/recycle-service.log) · [文本回收](../.tmp/qa-native-parity/f-backend-regression/recycle-native-file.log) · [目录回收](../.tmp/qa-native-parity/f-backend-regression/recycle-native-folder.log)
 
 ### 十六进制地址跳转
 
@@ -561,7 +561,7 @@ Windows x64 原生常规回归通过 432 项，默认跳过 10 项。25 项专�
 
 NSIS 安装程序为 10,534,315 字节，实际提取的载荷与本轮便携程序 SHA-256 一致。同一载荷在临时目录和独立的当前用户注册表键通过 10 项安装回归，覆盖安装、升级、无窗启动、降级拦截、失败回滚、卸载与用户文件保留。同机启动、编辑和占用数据仍对应此前的源码快照。[安装 EXE](../.tmp/qa-native-parity/f-command-parity/windows-setup/CodeComparison-Native-0.1.0-x64-setup.exe) · [安装校验](../.tmp/qa-native-parity/f-command-parity/installer-verified.json) · [安装回归](../.tmp/qa-native-parity/native-install-6c0e0fe3edb74d9d89ad14211a00a751/result.json) · [此前同机数据](perf.md#matched-windows-release-december-1)
 
-混合从左到右和从右到左文本的视觉光标与选择仍需对齐。CodeMirror 对 `let שלום = x;` 中 UTF-16 偏移 6 的光标，视觉左移到 7、右移到 5。GPUI Windows 字形路径按累计宽度记录字形位置，编辑器左右移动使用逻辑字符位置。后续验收须同时核对绘制、点击定位、视觉方向键与双向选区。[CodeMirror 实测](../.tmp/qa-native-parity/f-command-parity/codemirror-bidi-reference.json) · [DirectWrite 字形回调](../apps/native-prototype/vendor/gpui-pre-windows-0.3.12/src/direct_write.rs)
+混合从左到右和从右到左文本的视觉光标与选择仍需对齐。CodeMirror 对 `let שלום = x;` 中 UTF-16 偏移 6 的光标，视觉左移到 7、右移到 5。GPUI Windows 字形路径按累计宽度记录字形位置，编辑器左右移动使用逻辑字符位置。后续验收须同时核对绘制、点击定位、视觉方向键与双向选区。[CodeMirror 实测](../.tmp/qa-native-parity/f-command-parity/codemirror-bidi-reference.json) · [DirectWrite 字形布局](../apps/desktop/src/bidi_layout.rs)
 
 独立 Windows DirectWrite 探针返回相同的视觉顺序，混合范围包含 3 个选区片段。附加探针核对同一逻辑边界两侧的坐标、阿拉伯文组合字符、emoji ZWJ、折行及固定行高。Direct2D 在 96 和 144 DPI 的内存位图上绘制同一排版结果，着色字形位于对应的选区范围。应用内的绘制和编辑仍待接入，实际显示缩放另待实机验收。[基本坐标](../.tmp/qa-native-parity/f-command-parity/directwrite-bidi-reference.json) · [边界与折行](../.tmp/qa-native-parity/f-bidi-windows-geometry/result.json) · [离屏绘制](../.tmp/qa-native-parity/f-bidi-windows-geometry/raster-result.jsonl)
 
@@ -607,7 +607,7 @@ Release 便携 EXE 为 48,979,456 字节，NSIS 安装 EXE 为 10,514,359 字节
 
 交互式打开进行中时，可在顶栏或首页改选最近比较。上一请求的迟到文档会被释放，最后选中的比较才会打开，当前已打开标签和编辑草稿继续保留。命令行分组和目录批量打开沿用各自的队列顺序。[会话实现](../apps/native-prototype/src/workbench.rs) · [新旧请求回归](../.tmp/qa-native-parity/f-comparison-state-parity/native-targeted.log)
 
-Windows x64 原生常规回归通过 416 项，9 项默认跳过。Tauri 前端 73 项、后端 7 项通过。归档、版本库、配置和 CLI 合计 47 项通过，另行通过安装版 Meld 的互读测试。Git、Mercurial 和 7-Zip 用例调用了本机程序。Linux x64 原生全目标编译检查通过。[原生全量](../.tmp/qa-native-parity/f-comparison-state-parity/native-full.log) · [互操作回归](../.tmp/qa-native-parity/f-comparison-state-parity/interop-suite.log) · [Meld 互读](../.tmp/qa-native-parity/f-comparison-state-parity/meld-gio.log) · [Tauri 后端](../.tmp/qa-native-parity/f-comparison-state-parity/tauri-backend.log) · [Tauri 前端](../.tmp/qa-native-parity/f-comparison-state-parity/tauri-frontend.log) · [Linux 编译](../.tmp/qa-native-parity/f-comparison-state-parity/linux-native-check.log)
+Windows x64 原生常规回归通过 416 项，9 项默认跳过。Tauri 前端 73 项、后端 7 项通过。归档、版本库、配置和 CLI 合计 47 项通过，另行通过 GIO 互读测试。Git、Mercurial 和 7-Zip 用例调用了本机程序。Linux x64 原生全目标编译检查通过。[原生全量](../.tmp/qa-native-parity/f-comparison-state-parity/native-full.log) · [互操作回归](../.tmp/qa-native-parity/f-comparison-state-parity/interop-suite.log) · [GIO 互读](../.tmp/qa-native-parity/f-comparison-state-parity/gio-interchange.log) · [Tauri 后端](../.tmp/qa-native-parity/f-comparison-state-parity/tauri-backend.log) · [Tauri 前端](../.tmp/qa-native-parity/f-comparison-state-parity/tauri-frontend.log) · [Linux 编译](../.tmp/qa-native-parity/f-comparison-state-parity/linux-native-check.log)
 
 固定样本的 Windows x64 Release 共享后端复测中，1 万行和 10 万行初算 P95 分别为 1.93 ms 和 0.87 ms。10 MiB 解码、注册和初算合计 P95 为 34.69 ms，10 万行单侧编辑加重算 P95 为 3.51 ms。[样本与计时边界](perf.md#shared-text-backend-recheck)
 
@@ -687,7 +687,7 @@ Windows x64 原生全量通过 406 项、9 项默认跳过。目录核心通过 
 
 双栏的差异段复制与三方合并的「采用本地／远端」优先作用于导航中选中的差异段。未选中时，使用光标所在的差异段，再回退到第一处差异。执行前核对目标、版本、只读和输入法状态。用例实际点击工具栏按钮，并验证只修改指定段和单次撤销。只读栏另存后恢复输入的行为在普通视图和精确对齐视图均通过回归，写入副本保留 CRLF，源文件字节保持一致。[原生全量](../.tmp/qa-native-parity/f-folder-option-intake/native-full.log)
 
-Windows 原生全量 394 项通过、9 项默认跳过，Tauri 前端 73 项通过。重新运行的命令行与配置用例共 26 项通过。另用本机 Meld 自带的 GIO 库检查了含中文、标点和末尾点文件名的 .meldcmp 路径往返。[命令行与配置](../.tmp/qa-native-parity/f-folder-option-intake/config-cli-tests.log) · [Meld GIO](../.tmp/qa-native-parity/f-folder-option-intake/meld-gio.log) · [Tauri 前端](../.tmp/qa-native-parity/f-folder-option-intake/tauri-frontend-full.log)
+Windows 原生全量 394 项通过、9 项默认跳过，Tauri 前端 73 项通过。重新运行的命令行与配置用例共 26 项通过。另用本机 GIO 动态库检查了含中文、标点和末尾点文件名的 .meldcmp 路径往返。[命令行与配置](../.tmp/qa-native-parity/f-folder-option-intake/config-cli-tests.log) · [GIO](../.tmp/qa-native-parity/f-folder-option-intake/gio-interchange.log) · [Tauri 前端](../.tmp/qa-native-parity/f-folder-option-intake/tauri-frontend-full.log)
 
 目录设置与工具栏阶段的 Windows x64 Release 便携 EXE 为 48,827,392 字节，NSIS 安装 EXE 为 10,487,235 字节。两者的程序载荷校验值一致，临时目录与独立 HKCU 登记的 10 项安装、升级、回滚和卸载检查通过。[便携 EXE](../.tmp/qa-native-parity/f-folder-option-intake/windows-x64/CodeComparison-Native-0.1.0-x64-portable.exe) · [NSIS 安装 EXE](../.tmp/qa-native-parity/f-folder-option-intake/windows-installer/CodeComparison-Native-0.1.0-x64-setup.exe) · [校验记录](../.tmp/qa-native-parity/f-folder-option-intake/portable-verified.json) · [安装回归](../.tmp/qa-native-parity/f-folder-option-intake/installation-verified.json)
 
@@ -717,7 +717,7 @@ JSON-LD 导航阶段的 Windows x64 Release 便携 EXE 为 48,825,344 字节，N
 
 输入法结束消息修复后的当前源码用缓存依赖和分段链接重编了 Windows x64 测试程序。输入法专项通过。默认原生回归以三个测试线程通过 387 项，0 项失败，9 项默认忽略，用时 179.98 秒。另行运行的真实回收站用例通过，检查了键盘复制、确认对象、刷新状态、还原和相邻文件内容。[当前全量回归](../.tmp/qa-native-parity/f-ime-release-split/native-full.log) · [输入法专项](../.tmp/qa-native-parity/f-ime-release-split/ime-focused.log) · [当前真实回收站流程](../.tmp/qa-native-parity/f-ime-release-split/native-recycle.log)
 
-先前的 Windows x64 快照通过 742 项自动回归，涵盖原生应用 383 项、独立对齐 5 项、共享 Rust 275 项、Tauri 后端 7 项和前端 72 项。13 项默认忽略，其中另外运行的 3 项真实 Subversion 回归与 1 项 Meld GIO 往返通过，常规归档回归使用本机 7-Zip。[独立对齐](../.tmp/qa-native-parity/f-rope-edit-span/alignment.log) · [共享 Rust](../.tmp/qa-native-parity/f-rope-edit-span/workspace-core.log) · [目录联接](../.tmp/qa-native-parity/f-rope-edit-span/junction.log) · [服务联接用例](../.tmp/qa-native-parity/f-rope-edit-span/service-junctions.log) · [Tauri 后端](../.tmp/qa-native-parity/f-rope-edit-span/tauri-backend.log) · [Tauri 前端](../.tmp/qa-native-parity/f-rope-edit-span/frontend.log)
+先前的 Windows x64 快照通过 742 项自动回归，涵盖原生应用 383 项、独立对齐 5 项、共享 Rust 275 项、Tauri 后端 7 项和前端 72 项。13 项默认忽略，其中另外运行的 3 项真实 Subversion 回归与 1 项 GIO 往返通过，常规归档回归使用本机 7-Zip。[独立对齐](../.tmp/qa-native-parity/f-rope-edit-span/alignment.log) · [共享 Rust](../.tmp/qa-native-parity/f-rope-edit-span/workspace-core.log) · [目录联接](../.tmp/qa-native-parity/f-rope-edit-span/junction.log) · [服务联接用例](../.tmp/qa-native-parity/f-rope-edit-span/service-junctions.log) · [Tauri 后端](../.tmp/qa-native-parity/f-rope-edit-span/tauri-backend.log) · [Tauri 前端](../.tmp/qa-native-parity/f-rope-edit-span/frontend.log)
 
 输入法候选的 NSIS 安装 EXE 为 10,480,621 字节，低于 20 MiB 门槛。用本机 7-Zip 提取的程序与便携 EXE 的 SHA-256 一致。该候选在 Windows 临时安装目录和独立 HKCU 项通过 10 项检查，覆盖应用登记、开始菜单快捷方式、升级、降级拦截、失败回滚、无窗版本启动和卸载。用户文件样本保持完好，临时登记已清理。[NSIS 安装 EXE](../.tmp/qa-native-parity/f-ime-release-split/bundle/CodeComparison-Native-0.1.0-x64-setup.exe) · [安装测试结果](../.tmp/qa-native-parity/f-ime-release-split/installation-verified.json) · [安装包校验值](../.tmp/qa-native-parity/f-ime-release-split/package-verified.json)
 
@@ -888,7 +888,7 @@ GB2312 阶段的 Linux x64 原生应用、测试和例程通过了 `cargo check 
 
 ### 剪切选区时校验剪贴板
 
-原生工作区的单选区与整行剪切都先写入剪贴板，再回读核对全文，确认完整后才删除文本。Windows 的纯文本剪贴板会把嵌入的 NUL 转为空格。包含 NUL 的内容在剪切时保留原文、选区和已有剪贴板内容，并显示提示。[剪切实现](../apps/native-prototype/src/line_commands/clipboard.rs) · [Windows 剪贴板转换](../apps/native-prototype/vendor/gpui-pre-windows-0.3.12/src/clipboard.rs#L180)
+原生工作区的单选区与整行剪切都先写入剪贴板，再回读核对全文，确认完整后才删除文本。Windows 的纯文本剪贴板会把嵌入的 NUL 转为空格。包含 NUL 的内容在剪切时保留原文、选区和已有剪贴板内容，并显示提示。[剪切实现](../apps/desktop/src/line_commands/clipboard.rs)
 
 修复前的无窗回归使用包含中文、NUL 和 emoji 的 UTF-16LE 文件，复现了选区被删除。修复后的 8 项剪贴板回归覆盖普通双栏和精确对齐、键盘及菜单剪切、只读、撤销和重做，并逐字节核对写出的 UTF-8 BOM 和混合 LF／CRLF／CR。[修复前复现](../.tmp/qa-native-parity/f-selected-cut-safety/before.log) · [剪贴板专项](../.tmp/qa-native-parity/f-selected-cut-safety/after.log)
 
@@ -1298,7 +1298,7 @@ Windows x64 通过 612 项常规回归，包括原生应用 321 项、独立对�
 
 Windows 上用 `Ctrl+M` 切换当前栏的 Tab 焦点导航。打开后，`Tab` 和 `Shift+Tab` 移到下一个或上一个控件。交换左右栏时，模式随原编辑器移动。还可以按 `Esc` 后在两秒内临时用 Tab 离开编辑区。超时或在同一栏按其他非修饰键后恢复原有缩进行为。显式打开焦点导航时，`Esc` 保留该模式。帮助面板列出两种按法。[键盘处理](../apps/native-prototype/src/selection_history.rs) · [本机 CodeMirror 参考](../.tmp/qa-native-parity/f-tab-focus-codemirror.log)
 
-三项无窗专项覆盖普通与对齐视图的焦点迁移、两栏状态隔离、撤销、同一文件重载和新文件替换。重载保留该栏模式，新输入使用默认模式。Windows x64 共通过 594 项常规回归，包括原生应用 315 项、独立对齐 5 项、共享 Rust 与 Tauri 后端 214 项和 Tauri 前端 60 项。另在本机 Meld GIO 验证了带中文、保留字符及尾点的文件 URI 往返。[焦点专项](../.tmp/qa-native-parity/f-tab-focus-verified-targeted.log) · [原生全量](../.tmp/qa-native-parity/f-tab-focus-native.log) · [独立对齐](../.tmp/qa-native-parity/f-tab-focus-aligned.log) · [Rust 工作区](../.tmp/qa-native-parity/f-tab-focus-workspace.log) · [Tauri 前端](../.tmp/qa-native-parity/f-tab-focus-frontend.log) · [Meld GIO](../.tmp/qa-native-parity/f-tab-focus-meld-gio.log)
+三项无窗专项覆盖普通与对齐视图的焦点迁移、两栏状态隔离、撤销、同一文件重载和新文件替换。重载保留该栏模式，新输入使用默认模式。Windows x64 共通过 594 项常规回归，包括原生应用 315 项、独立对齐 5 项、共享 Rust 与 Tauri 后端 214 项和 Tauri 前端 60 项。另在本机 GIO 动态库验证了带中文、保留字符及尾点的文件 URI 往返。[焦点专项](../.tmp/qa-native-parity/f-tab-focus-verified-targeted.log) · [原生全量](../.tmp/qa-native-parity/f-tab-focus-native.log) · [独立对齐](../.tmp/qa-native-parity/f-tab-focus-aligned.log) · [Rust 工作区](../.tmp/qa-native-parity/f-tab-focus-workspace.log) · [Tauri 前端](../.tmp/qa-native-parity/f-tab-focus-frontend.log) · [GIO](../.tmp/qa-native-parity/f-tab-focus-gio-interchange.log)
 
 10 万行双栏无窗专项通过。两轮各以映射滚动和精确对齐的相反顺序运行，每种模式每轮采集 70 次滚动和 20 次编辑。960×600、关闭折行时，同步滚动处理 P95 为 0.0023–0.0035 ms，滚动绘制 P95 为 2.17–3.08 ms，编辑到绘制 P95 为 16.58–22.20 ms。计时通过测试时钟推进 80 ms 防抖。Windows 实窗端到端性能仍待验收。[原始样本](../.tmp/qa-native-parity/f-tab-focus-headless.json)
 
@@ -1596,7 +1596,7 @@ Windows x64 Release 在 9 万行 R 样本（2,520,000 字节）上运行 20 轮�
 
 48,992,256 字节的候选已通过 530 项常规回归，包含原生应用 267 项、独立对齐 5 项、Rust 工作区 206 项和 Tauri 前端 52 项。按词操作回归同时覆盖移动、删除、双击选中和大文件模式；编辑器回归另行检查 R 转义遇到 emoji 的字符边界、文件修改后的缓存和括号位置。[原生与对齐](../.tmp/qa-native-parity/f-r-words-native.log) · [共享工作区](../.tmp/qa-native-parity/f-r-workspace.log) · [前端](../.tmp/qa-native-parity/f-r-words-front.log)
 
-6 项原生专项和 2 项服务及 Meld GIO 专项均执行成功。本轮 F 盘 10 万文件首次完整扫描为 576.76 秒，随后五轮为 2.75～3.15 秒，首次扫描仍超过 8 秒预算。[原生专项及目录逐轮计时](../.tmp/qa-native-parity/f-r-words-special.log) · [服务专项](../.tmp/qa-native-parity/f-r-service-special.log)
+6 项原生专项和 2 项服务及 GIO 专项均执行成功。本轮 F 盘 10 万文件首次完整扫描为 576.76 秒，随后五轮为 2.75～3.15 秒，首次扫描仍超过 8 秒预算。[原生专项及目录逐轮计时](../.tmp/qa-native-parity/f-r-words-special.log) · [服务专项](../.tmp/qa-native-parity/f-r-service-special.log)
 
 `.R` 和 `.r` 已接入语法移动、扩选、着色、括号跳转、回车缩进及选区重缩进。分词区分反引号名称、百分号运算符、多行字符串和转义，缩进跟踪无花括号的控制流和函数参数的对齐位置。两版共用 12 个导航样本和 22 个缩进样本。另在 2,766 个光标位置核对 8,298 组导航序列，在 2,613 个行首核对缩进。96 组原始导航序列含有落入 UTF-16 代理对内部的偏移，投影到 UTF-8 字符边界后全部一致。[导航与缩进对照](../.tmp/qa-native-parity/f-r-probe-full.log) · [共享导航用例](../tests/fixtures/editor-stream-navigation.json) · [共享缩进用例](../tests/fixtures/editor-stream-indent.json)
 
@@ -1608,7 +1608,7 @@ R 中的 `data.frame`、Perl 与 JSON-LD 中的 `$name`、Vue 和 Handlebars 标
 
 上一轮 48,979,456 字节候选通过 525 项常规回归，其中 Windows 宿主原生应用 264 项、独立对齐 5 项、Rust 工作区 206 项、Tauri 前端 50 项。新增用例核对三侧等长内容变化、首屏以外的差异、中文及大小写混排文件名、文件与目录同名、零行和有限分页。基准脚本在生成和复用平铺样本两种方式下都已跑通，复用时整套样本逐文件复核。[原生与对齐](../.tmp/qa-native-parity/f-wide-root-native-host.log) · [工作区](../.tmp/qa-native-parity/f-wide-root-workspace-host.log) · [前端](../.tmp/qa-native-parity/f-wide-root-front.log) · [样本复核](../.tmp/qa-native-parity/f-wide-root-reuse.json)
 
-8 项专项均已分别通过。原生目录专项在 Windows 宿主上重跑，10 万文件首次无窗绘出根列表为 5.37 ms，后台完成全扫为 31.94 秒；随后五轮为 3.00、5.49、4.56、4.05、7.91 秒。计时保留系统文件缓存，首次全扫仍超过 8 秒预算。[目录专项](../.tmp/qa-native-parity/f-wide-root-folder-special-host.log) · [另外 5 项原生专项及受限环境路径错误](../.tmp/qa-native-parity/f-wide-root-special.log) · [2 项服务和 Meld GIO 专项](../.tmp/qa-native-parity/f-wide-root-service-special.log)
+8 项专项均已分别通过。原生目录专项在 Windows 宿主上重跑，10 万文件首次无窗绘出根列表为 5.37 ms，后台完成全扫为 31.94 秒；随后五轮为 3.00、5.49、4.56、4.05、7.91 秒。计时保留系统文件缓存，首次全扫仍超过 8 秒预算。[目录专项](../.tmp/qa-native-parity/f-wide-root-folder-special-host.log) · [另外 5 项原生专项及受限环境路径错误](../.tmp/qa-native-parity/f-wide-root-special.log) · [2 项服务和 GIO 专项](../.tmp/qa-native-parity/f-wide-root-service-special.log)
 
 首屏中有根目录文件时，扫描器可以先确认最多 16 个待比较文件，各侧合计最多读取 1 MiB，再继续遍历子目录。文件状态来自实际内容比较，最终列表复用已确认的结果。新回归覆盖三栏、大小写拼写不一致、单侧缺失、超出预算的文件留待后续读取，以及已确认小目录和根文件同时出现在首屏。[Windows 目录回归](../.tmp/qa-native-parity/f-visible-final-fs.log)
 
@@ -1616,7 +1616,7 @@ F 盘固定样本每侧含 16 个根文件和 2,240 个嵌套文件，16 个根�
 
 46.69 MiB 候选的 10 万文件专项中，首轮从打开到第一帧列出目录为 567 ms，首个已确认状态绘制为 697 ms，完整服务扫描为 364.53 秒，未达 8 秒。其中遍历用时 65.51 秒，内容比较用时 298.91 秒。随后五次完整扫描为 2.78 至 3.04 秒。帧时间取自 GPUI 无窗测试平台。[目录各阶段及大文件专项日志](../.tmp/qa-native-parity/f-visible-final-native-special.log)
 
-46.69 MiB 候选在 Windows x64 Release 通过 519 项常规回归，涵盖 [原生应用 261 项](../.tmp/qa-native-parity/f-visible-final-native-tests.log)、[独立对齐 5 项](../.tmp/qa-native-parity/f-visible-final-aligned.log)、[Rust 工作区 204 项](../.tmp/qa-native-parity/f-root-files-workspace.log)及 [Tauri 前端 49 项](../.tmp/qa-native-parity/f-visible-final-frontend.log)。另行运行的 [6 项原生专项](../.tmp/qa-native-parity/f-visible-final-native-special.log)和 [2 项服务及 Meld GIO 专项](../.tmp/qa-native-parity/f-visible-final-service-special.log)均执行成功。性能是否达标按各指标实测值判定。
+46.69 MiB 候选在 Windows x64 Release 通过 519 项常规回归，涵盖 [原生应用 261 项](../.tmp/qa-native-parity/f-visible-final-native-tests.log)、[独立对齐 5 项](../.tmp/qa-native-parity/f-visible-final-aligned.log)、[Rust 工作区 204 项](../.tmp/qa-native-parity/f-root-files-workspace.log)及 [Tauri 前端 49 项](../.tmp/qa-native-parity/f-visible-final-frontend.log)。另行运行的 [6 项原生专项](../.tmp/qa-native-parity/f-visible-final-native-special.log)和 [2 项服务及 GIO 专项](../.tmp/qa-native-parity/f-visible-final-service-special.log)均执行成功。性能是否达标按各指标实测值判定。
 
 预览与最终目录列表共用状态符号和中英文名称。新增用绿色 `+`，差异用蓝色 `±`，此侧缺失用橙色 `−`，错误用红色 `!`，同名异类用紫色 `≠`。筛选后相同显示 `≈`。确认缺失时，空缺侧显示对侧名称及类型，并注明“此侧缺失”。尚未查明的空缺侧显示“待比较”。预览行继续保持只读。
 
@@ -1723,7 +1723,7 @@ cargo test --manifest-path apps/native-prototype/Cargo.toml --locked --release -
 
 另对最初的 24 个模板文档枚举了 903 个 Unicode 字符边界。每个起点分别在全新的 CodeMirror 状态中执行向左、向右及逐级扩选，直至停止。上一版发现的 17 组扩选差异来自带引号的 HTML 属性、Jinja 函数参数括号及两种模板的下标边界，现已一并加入共享快捷键样本。重新运行原生索引探针后，2,709 组序列全部一致。这组数据覆盖模板和 HTML，不包含嵌入脚本和样式。[逐起点参考](../.tmp/qa-native-parity/jinja-liquid-fresh-corpus.json) · [前后对照](../.tmp/qa-native-parity/f-stream-template-sequences.json)
 
-本次 Windows x64 的 517 项常规回归全部通过，包括 [GPUI 应用 261 项](../.tmp/qa-native-parity/f-kotlin-final-host.log)、[独立对齐 5 项](../.tmp/qa-native-parity/f-kotlin-aligned.log)、[Rust 工作区 202 项](../.tmp/qa-native-parity/f-kotlin-workspace-host.log)和 [Tauri 前端 49 项](../.tmp/qa-native-parity/f-kotlin-final-front.log)。另有 [6 项原生专项](../.tmp/qa-native-parity/f-kotlin-native-special.log)和[文档服务、Meld GIO 各 1 项](../.tmp/qa-native-parity/f-kotlin-service-gio.log)全部通过。原生专项在常规测试结束后单独运行。[本轮无窗计时](../.tmp/qa-native-parity/f-kotlin-final-headless.json) 目录路径和 Mercurial 回归使用 F 盘临时样本。宿主提供的另一临时路径含有井号，且目录名大小写与 Windows 规范路径不同，曾导致测试环境中的路径断言和 Mercurial 初始化失败。
+本次 Windows x64 的 517 项常规回归全部通过，包括 [GPUI 应用 261 项](../.tmp/qa-native-parity/f-kotlin-final-host.log)、[独立对齐 5 项](../.tmp/qa-native-parity/f-kotlin-aligned.log)、[Rust 工作区 202 项](../.tmp/qa-native-parity/f-kotlin-workspace-host.log)和 [Tauri 前端 49 项](../.tmp/qa-native-parity/f-kotlin-final-front.log)。另有 [6 项原生专项](../.tmp/qa-native-parity/f-kotlin-native-special.log)和[文档服务、GIO 各 1 项](../.tmp/qa-native-parity/f-kotlin-service-gio.log)全部通过。原生专项在常规测试结束后单独运行。[本轮无窗计时](../.tmp/qa-native-parity/f-kotlin-final-headless.json) 目录路径和 Mercurial 回归使用 F 盘临时样本。宿主提供的另一临时路径含有井号，且目录名大小写与 Windows 规范路径不同，曾导致测试环境中的路径断言和 Mercurial 初始化失败。
 
 差异段撤销候选的目录专项中，10 万文件第一次完整扫描用时 22.85 秒，随后五次用时 2.63 至 3.19 秒。单次替换候选复用同一批文件，第一次用时 3.86 秒，随后五次为 2.47 至 2.61 秒。两轮都使用 GPUI 无窗平台，操作系统文件缓存未清空，完整冷扫描的稳定性仍未达验收要求。[差异段候选记录](../.tmp/qa-native-parity/f-block-history-ccmp_native_preview-special.log) · [替换候选记录](../.tmp/qa-native-parity/f-replacement-final-ccmp_native_preview-special.log)
 
@@ -1868,7 +1868,7 @@ Tauri 从同一份打开时的文件字节生成预览和像素差异。每个�
 
 平铺视图的筛选计数只包括可在该视图列出的条目。文件与目录同名的类型冲突仍占一行。同一文件可在一侧为新增、另一侧为缺失，两种状态各计一次。树形视图继续计入目录自身的状态。
 
-Windows x64 Release 通过 [221 项原生应用和 5 项独立对齐测试](../.tmp/qa-native-parity/f-tree-filters-native.log)、[187 项 Rust 工作区测试](../.tmp/qa-native-parity/f-tree-filters-workspace.log)和 [29 项前端测试](../.tmp/qa-native-parity/f-tree-filters-front.log)。原生用例在超过一页的树中用键盘展开父目录，选中缺失侧并按删除键，核对没有启动删除操作。三侧目录回归核对尚未展开的目录、空目录、类型冲突和两种视图的计数。另有 [4 项原生专项](../.tmp/qa-native-parity/f-tree-filters-native-manual.log)、[1 项服务专项](../.tmp/qa-native-parity/f-tree-filters-ccmp_service-manual.log)和 [1 项 Meld GIO 互读](../.tmp/qa-native-parity/f-tree-filters-meld_gio-manual.log)通过。
+Windows x64 Release 通过 [221 项原生应用和 5 项独立对齐测试](../.tmp/qa-native-parity/f-tree-filters-native.log)、[187 项 Rust 工作区测试](../.tmp/qa-native-parity/f-tree-filters-workspace.log)和 [29 项前端测试](../.tmp/qa-native-parity/f-tree-filters-front.log)。原生用例在超过一页的树中用键盘展开父目录，选中缺失侧并按删除键，核对没有启动删除操作。三侧目录回归核对尚未展开的目录、空目录、类型冲突和两种视图的计数。另有 [4 项原生专项](../.tmp/qa-native-parity/f-tree-filters-native-manual.log)、[1 项服务专项](../.tmp/qa-native-parity/f-tree-filters-ccmp_service-manual.log)和 [1 项 GIO 互读](../.tmp/qa-native-parity/f-tree-filters-gio_interchange-manual.log)通过。
 
 本轮 [原生便携 EXE](../.tmp/qa-native-parity/native-tree-filters-windows-x64/CodeComparison-Native-0.1.0-x64.exe) 为 46,359,552 字节（44.21 MiB），[Tauri EXE](../target/x86_64-pc-windows-msvc/release/codecomparison.exe) 为 16,439,296 字节（15.68 MiB）。[PE 架构及 SHA-256](../.tmp/qa-native-parity/native-tree-filters-windows-x64/verified.json)
 
@@ -1884,7 +1884,7 @@ Windows x64 Release 通过 [221 项原生应用和 5 项独立对齐测试](../.
 
 Windows x64 Release 的 [原生便携 EXE](../.tmp/qa-native-parity/native-launch-paths-windows-x64/CodeComparison-Native-0.1.0-x64.exe) 为 46,353,408 字节（44.21 MiB），[Tauri EXE](../target/x86_64-pc-windows-msvc/release/codecomparison.exe) 为 16,431,616 字节（15.67 MiB）。[PE 和 SHA-256](../.tmp/qa-native-parity/native-launch-paths-windows-x64/verified.json)
 
-常规回归共 440 项通过，包括 [221 项原生应用和 5 项对齐测试](../.tmp/qa-native-parity/f-launch-paths-native.log)、[186 项 Rust 工作区测试](../.tmp/qa-native-parity/f-launch-paths-final-workspace.log)及 [28 项前端测试](../.tmp/qa-native-parity/f-launch-paths-front.log)。额外通过 [4 项原生专项](../.tmp/qa-native-parity/f-launch-paths-native-manual.log)、[1 项服务专项](../.tmp/qa-native-parity/f-launch-paths-ccmp_service-manual.log)及 [1 项 Meld GIO 互读](../.tmp/qa-native-parity/f-launch-paths-meld_gio-manual.log)。原生文件选择、输入法、高 DPI、实窗操作和两版整机性能对照仍待验证。
+常规回归共 440 项通过，包括 [221 项原生应用和 5 项对齐测试](../.tmp/qa-native-parity/f-launch-paths-native.log)、[186 项 Rust 工作区测试](../.tmp/qa-native-parity/f-launch-paths-final-workspace.log)及 [28 项前端测试](../.tmp/qa-native-parity/f-launch-paths-front.log)。额外通过 [4 项原生专项](../.tmp/qa-native-parity/f-launch-paths-native-manual.log)、[1 项服务专项](../.tmp/qa-native-parity/f-launch-paths-ccmp_service-manual.log)及 [1 项 GIO 互读](../.tmp/qa-native-parity/f-launch-paths-gio_interchange-manual.log)。原生文件选择、输入法、高 DPI、实窗操作和两版整机性能对照仍待验证。
 
 ### 大文件在中间插入多行后的编辑重算
 
@@ -1908,7 +1908,7 @@ Windows x64 Release 的 [GPUI 便携 EXE](../.tmp/qa-native-parity/native-safe-c
 
 Windows 常规回归共 435 项通过，包括 [221 项原生应用和 5 项对齐测试](../.tmp/qa-native-parity/f-pending-save-native.log)、[181 项 Rust 工作区测试](../.tmp/qa-native-parity/f-copy-recovery-workspace.log)及 [28 项前端测试](../.tmp/qa-native-parity/f-copy-recovery-frontend.log)。并发测试覆盖新目标、已有副本及目标文件在等待期间被等长改写的情形。原生无窗工作区还核对了关闭标签时的冲突、取消另存、重选路径并成功保存，以及原件、另一栏和新副本各自的磁盘字节。
 
-[4 项原生专项](../.tmp/qa-native-parity/f-pending-save-native-manual.log)、[服务基准](../.tmp/qa-native-parity/f-pending-save-ccmp_service-manual.log)和 [Meld GIO 互读](../.tmp/qa-native-parity/f-pending-save-meld_gio-manual.log)均运行通过。10 万行精确对齐下两轮无窗编辑到绘制的 P95 分别为 216.25 和 225.84 ms，80 ms 防抖由测试时钟推进。实窗编辑到可见差异的 250 ms 门槛仍待验证。[原始采样及计时边界](../.tmp/qa-native-parity/f-pending-save-headless-perf.json)
+[4 项原生专项](../.tmp/qa-native-parity/f-pending-save-native-manual.log)、[服务基准](../.tmp/qa-native-parity/f-pending-save-ccmp_service-manual.log)和 [GIO 互读](../.tmp/qa-native-parity/f-pending-save-gio_interchange-manual.log)均运行通过。10 万行精确对齐下两轮无窗编辑到绘制的 P95 分别为 216.25 和 225.84 ms，80 ms 防抖由测试时钟推进。实窗编辑到可见差异的 250 ms 门槛仍待验证。[原始采样及计时边界](../.tmp/qa-native-parity/f-pending-save-headless-perf.json)
 
 ### 从最近记录恢复文本格式和分栏编码
 
@@ -1928,7 +1928,7 @@ GPUI 和 Tauri 的双栏、三方文本比较会把手选编码保存到 `.meldc
 
 [修复前的两个失败用例](../.tmp/qa-native-parity/f-decoder-before.log)分别重现了多出 BOM 字符和缺失末尾替代字符。回归在临时文件中核对 UTF-16/32 大小端、CRLF、中文和 emoji，检查另存后原件字节，并通过 GPUI 工作区导出和重开双栏、三方会话。
 
-Windows 常规回归 **425 项通过**，包括 [220 项原生应用和 5 项对齐测试](../.tmp/qa-native-parity/f-decoder-restore-native.log)、[178 项 Rust 工作区测试](../.tmp/qa-native-parity/f-decoder-restore-workspace.log)和 [22 项前端测试](../.tmp/qa-native-parity/f-encoding-session-frontend.log)。另行通过 [4 项原生专项](../.tmp/qa-native-parity/f-decoder-restore-native-manual.log)、[1 项服务基准](../.tmp/qa-native-parity/f-decoder-restore-workspace-manual.log)和 [1 项已安装 Meld GIO 互读测试](../.tmp/qa-native-parity/f-decoder-restore-meld.log)。实窗系统输入法、高 DPI 显示及 GPUI 与 Tauri 的同机端到端 A/B 仍待验收。
+Windows 常规回归 **425 项通过**，包括 [220 项原生应用和 5 项对齐测试](../.tmp/qa-native-parity/f-decoder-restore-native.log)、[178 项 Rust 工作区测试](../.tmp/qa-native-parity/f-decoder-restore-workspace.log)和 [22 项前端测试](../.tmp/qa-native-parity/f-encoding-session-frontend.log)。另行通过 [4 项原生专项](../.tmp/qa-native-parity/f-decoder-restore-native-manual.log)、[1 项服务基准](../.tmp/qa-native-parity/f-decoder-restore-workspace-manual.log)和 [1 项已安装 GIO 互读测试](../.tmp/qa-native-parity/f-decoder-restore-gio.log)。实窗系统输入法、高 DPI 显示及 GPUI 与 Tauri 的同机端到端 A/B 仍待验收。
 
 ### 从目录导出的 Windows 文件路径
 
@@ -1938,18 +1938,18 @@ Windows 目录扫描会返回带 `\\?\` 前缀的实际路径。旧版恢复某�
 
 GPUI 和 Tauri 共用的读取器现在按 Windows 原生分隔符恢复会话里的扩展盘符路径和扩展 UNC 路径。导出普通盘符文件时使用 `file:///F:/…` 形式。末尾有句点、空格或包含 DOS 保留名的扩展路径保留前缀，使两次打开指向同一文件。原有文件视图提示和分号转义规则继续生效。
 
-已使用本机 Meld 3.24.1 安装随附的 GIO 动态库通过双向互读专项。测试写出两份内容不同、文件名只差末尾句点的临时文件，让 GIO 按导出的 URI 读取字节，再用 GIO 生成的 URI 写回会话交给共享读取器。包含中文、空格、分号、井号和百分号的文件名在两个方向都选中了正确文件。[互读用例](../crates/ccmp-config/tests/meld_gio.rs) · [Windows 运行日志](../.tmp/qa-native-parity/f-ntfs-session-meld.log)
+已使用本机配置的 GIO 3.24.1 动态库通过双向互读专项。测试写出两份内容不同、文件名只差末尾句点的临时文件，让 GIO 按导出的 URI 读取字节，再用 GIO 生成的 URI 写回会话交给共享读取器。包含中文、空格、分号、井号和百分号的文件名在两个方向都选中了正确文件。[互读用例](../crates/ccmp-config/tests/gio_interchange.rs) · [Windows 运行日志](../.tmp/qa-native-parity/f-ntfs-session-gio.log)
 
-Windows 上可用下列命令复跑，Python 3.10 及以上版本须与 Meld 的 DLL 架构一致。
+Windows 上可用下列命令复跑，Python 3.10 及以上版本须与 GIO 动态库架构一致。
 
 ```powershell
-$env:CCMP_MELD_GIO_DIR = 'D:/Program Files/Meld/_internal'
-cargo test --release --locked --offline --target x86_64-pc-windows-msvc -p ccmp-config --test meld_gio -- --ignored
+$env:CCMP_GIO_DIR = 'C:/path/to/gio'
+cargo test --release --locked --offline --target x86_64-pc-windows-msvc -p ccmp-config --test gio_interchange -- --ignored
 ```
 
 Windows x64 Release 常规回归共 419 项通过，含 [219 项原生应用和 5 项对齐测试](../.tmp/qa-native-parity/f-ntfs-shortcuts-native.log)、[173 项 Rust 工作区测试](../.tmp/qa-native-parity/f-ntfs-session-workspace.log)和 [22 项前端测试](../.tmp/qa-native-parity/f-ntfs-session-front.log)。原生工作区测试使用与正式版相同的编辑快捷键，从目录打开测试文件、导出会话、重开、修改左栏并按 Ctrl+S，随后核对两侧目录内四份文件的内容。UNC 用例验证序列化与解析，本轮没有连接网络共享。
 
-除常规回归和 Meld GIO 互读外，[4 项原生专项](../.tmp/qa-native-parity/f-ntfs-shortcuts-native-manual.log)及 [1 项服务基准](../.tmp/qa-native-parity/f-ntfs-session-workspace-manual.log)通过。
+除常规回归和 GIO 互读外，[4 项原生专项](../.tmp/qa-native-parity/f-ntfs-shortcuts-native-manual.log)及 [1 项服务基准](../.tmp/qa-native-parity/f-ntfs-session-workspace-manual.log)通过。
 
 ### 从目录批量打开文件及平铺类型冲突行
 
@@ -2368,7 +2368,7 @@ Windows x64 原生 Release **133 项通过、0 项失败、3 项手动基准未�
 
 双栏和三栏工具栏增加「重新比较」（F5）。用当前编辑内容和比较规则提交计算，跳过自动编辑时的 80 ms 等待；同一版本正在算时继续使用该任务。重算保留未保存文本、光标和撤销历史。目录、图片、版本库的「返回文件」（Alt+Shift+Home）按使用顺序回到已有的文本、合并、图片或十六进制标签；找不到可返回的标签时打开首页。原有「返回目录」仍回到子比较的来源列表。
 
-保存版本库比较时使用 Meld 和 Tauri 的 `type = Version control`，避免 Meld 的[大小写严格读取](https://github.com/GNOME/meld/blob/main/meld/recent.py)拒绝新导出。CodeComparison 仍兼容旧的 `Version Control` 和带 UTF-8 BOM 的比较文件。回归用名字包含中文、空格和分号的真实临时 Git 仓库验证导出和重新打开。
+保存版本库比较时写出规范的 `type = Version control`，兼容按大小写严格解析的读取器。Compare 仍兼容旧的 `Version Control` 和带 UTF-8 BOM 的比较文件。回归用名字包含中文、空格和分号的真实临时 Git 仓库验证导出和重新打开。
 
 Windows x64 原生 Release **131 项通过、0 项失败、3 项手动基准未运行**。根工作区（含 Tauri 后端）**154 项通过、0 项失败、1 项手动基准未运行**，Tauri 前端 **11 项通过**。原生新增测试验证手动重算使用未保存内容而不重读磁盘、按使用顺序返回和关闭后的回退，以及兼容的版本库导出与重开。日志：`.tmp/qa-native-parity/native-session-commands-tests.log`、`native-session-commands-root-tests.log`、`native-session-commands-frontend.log`。未操作屏幕或运行 Windows Sandbox。
 

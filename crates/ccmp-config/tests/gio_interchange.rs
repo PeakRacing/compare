@@ -3,10 +3,10 @@
 use std::{fs, process::Command};
 
 #[test]
-#[ignore = "requires Python 3 and system GIO on Linux or CCMP_MELD_GIO_DIR on Windows"]
-fn exchanges_file_uris_with_installed_meld_gio() {
+#[ignore = "requires Python 3 and system GIO on Linux or CCMP_GIO_DIR on Windows"]
+fn exchanges_file_uris_with_gio() {
     #[cfg(windows)]
-    let gio_dir = std::env::var_os("CCMP_MELD_GIO_DIR").expect("set CCMP_MELD_GIO_DIR");
+    let gio_dir = std::env::var_os("CCMP_GIO_DIR").expect("set CCMP_GIO_DIR");
     #[cfg(target_os = "linux")]
     let gio_dir = std::ffi::OsString::new();
     let temp = tempfile::tempdir().unwrap();
@@ -25,7 +25,7 @@ fn exchanges_file_uris_with_installed_meld_gio() {
         &[Some("GB2312".into()), None],
     )
     .unwrap();
-    // Exercise both local URI spellings against Meld's actual GIO reader.
+    // Exercise both local URI spellings against the GIO reader.
     // Keep the second file's verbatim Windows path (including the final dot).
     let alternate = session
         .replacen("uris = file://", "uris = FiLe:", 1)
@@ -39,7 +39,7 @@ fn exchanges_file_uris_with_installed_meld_gio() {
             assert_eq!(fs::read(reopened).unwrap(), expected);
         }
         let result = Command::new(if cfg!(windows) { "python" } else { "python3" })
-            .args(["-c", include_str!("meld_gio.py")])
+            .args(["-c", include_str!("gio_interchange.py")])
             .arg(&gio_dir)
             .arg(&exported)
             .arg(&returned)
@@ -52,7 +52,7 @@ fn exchanges_file_uris_with_installed_meld_gio() {
             String::from_utf8_lossy(&result.stderr)
         );
         let comparison = ccmp_config::read_saved_comparison(&returned).unwrap();
-        // ConfigParser re-exports only Meld's standard fields.
+        // ConfigParser re-exports only the standard session fields.
         assert!(comparison.encodings.is_empty());
         assert_eq!(comparison.paths.len(), paths.len());
         for (reopened, expected) in comparison.paths.iter().zip(contents) {

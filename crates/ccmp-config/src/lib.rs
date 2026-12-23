@@ -1,4 +1,4 @@
-//! Shared launch arguments and local Meld comparison files.
+//! Shared launch arguments and local saved comparison files.
 #![deny(missing_docs)]
 
 use std::path::{Path, PathBuf};
@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod native;
 
-/// Whether this filename uses the Meld saved-comparison suffix.
+/// Whether this filename uses the saved-comparison suffix.
 pub fn is_saved_comparison(path: &Path) -> bool {
     ccmp_io::format_suffix(path).is_some_and(|ext| ext.eq_ignore_ascii_case("meldcmp"))
 }
@@ -124,11 +124,11 @@ fn flush_comparison(spec: &mut LaunchSpec, current: &mut LaunchComparison) {
     spec.comparisons.push(std::mem::take(current));
 }
 
-/// A comparison loaded from a Meld `.meldcmp` file.
+/// A comparison loaded from a saved `.meldcmp` file.
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedComparison {
-    /// Comparison type as stored by Meld (`File`, `Folder`, `Version control`, `Merge`).
+    /// Comparison type in canonical form (`File`, `Folder`, `Version control`, `Merge`).
     pub kind: String,
     /// Resolved local paths listed in creation order.
     pub paths: Vec<String>,
@@ -246,7 +246,7 @@ fn windows_uri_path(absolute: &str) -> String {
         .replace('\\', "/")
 }
 
-/// Read a Meld comparison section from INI text.
+/// Read a saved comparison section from INI text.
 pub fn parse_saved_comparison(text: &str) -> Result<SavedComparison, String> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut section = false;
@@ -384,12 +384,12 @@ fn path_to_file_uri(path: &str) -> Result<String, String> {
     Ok(format!("file://{encoded}"))
 }
 
-/// Encode a Meld comparison so callers can use their own checked writer.
+/// Encode a saved comparison so callers can use their own checked writer.
 pub fn format_saved_comparison(kind: &str, paths: &[String]) -> Result<String, String> {
     format_saved_comparison_with_view(kind, paths, None)
 }
 
-/// Encode a Meld comparison with an optional view hint stored in a comment.
+/// Encode a saved comparison with an optional view hint stored in a comment.
 pub fn format_saved_comparison_with_view(
     kind: &str,
     paths: &[String],
@@ -413,7 +413,7 @@ fn decoder_choice(label: &str) -> Option<Option<String>> {
         .map(|&item| (item != "auto").then(|| item.to_owned()))
 }
 
-/// Encode explicit pane decoders as an optional Meld-compatible comment.
+/// Encode explicit pane decoders in an optional comment for compatible readers.
 pub fn format_saved_comparison_with_decoders(
     kind: &str,
     paths: &[String],
@@ -423,7 +423,7 @@ pub fn format_saved_comparison_with_decoders(
     format_saved_text_comparison(kind, paths, view, encodings, &[])
 }
 
-/// Format a Meld comparison with optional CodeComparison text pane settings.
+/// Format a saved comparison with optional Compare text pane settings.
 pub fn format_saved_text_comparison(
     kind: &str,
     paths: &[String],
@@ -437,8 +437,8 @@ pub fn format_saved_text_comparison(
     if kind.trim().is_empty() || kind.contains(['\r', '\n']) {
         return Err("invalid comparison type".into());
     }
-    // Meld reads this value as a case-sensitive enum, even though our
-    // reader accepts comparison files from older builds.
+    // Write canonical capitalization so strict readers accept the value;
+    // our reader also accepts older spellings.
     let kind = ["File", "Folder", "Version control", "Merge"]
         .into_iter()
         .find(|known| known.eq_ignore_ascii_case(kind))
@@ -506,12 +506,12 @@ fn check_comparison_size(bytes: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// Write a Meld comparison file atomically to a user-selected destination.
+/// Write a saved comparison file atomically to a user-selected destination.
 pub fn write_saved_comparison(path: &Path, kind: &str, paths: &[String]) -> Result<(), String> {
     write_saved_comparison_with_view(path, kind, paths, None)
 }
 
-/// Atomically write a Meld comparison with an optional CodeComparison view hint.
+/// Atomically write a saved comparison with an optional Compare view hint.
 pub fn write_saved_comparison_with_view(
     path: &Path,
     kind: &str,
@@ -562,8 +562,8 @@ pub fn build_os_launch_spec(
     }
 }
 
-/// Parse Meld-compatible launch arguments, skipping the flags `tauri dev`
-/// appends through cargo (`--no-default-features --color always --`).
+/// Parse launch arguments, skipping wrapper flags that a development runner
+/// can append through Cargo (`--no-default-features --color always --`).
 pub fn build_launch_spec<I>(args: I) -> LaunchSpec
 where
     I: IntoIterator<Item = String>,
@@ -1030,7 +1030,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_meld_comparison_file() {
+    fn parses_saved_comparison_file() {
         let text =
             "[Comparison]\ntype = File\nuris = file:///C:/work/a%20b.txt;file:///C:/work/c.txt\n";
         let saved = parse_saved_comparison(text).expect("parse");
@@ -1042,7 +1042,7 @@ mod tests {
     }
 
     #[test]
-    fn meld_repository_export_uses_the_canonical_type_and_accepts_legacy_bom_files() {
+    fn repository_export_uses_the_canonical_type_and_accepts_legacy_bom_files() {
         let export = format_saved_comparison("Version Control", &["C:/工作区/a;b".into()]).unwrap();
         assert!(export.contains("\ntype = Version control\n"));
         assert!(export.contains("a%3Bb"));

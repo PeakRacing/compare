@@ -67,7 +67,7 @@ jobs:
 
       - name: Exchange saved comparison paths with Linux GIO
         if: runner.os == 'Linux'
-        run: cargo test --locked -p ccmp-config --test meld_gio -- --ignored --exact exchanges_file_uris_with_installed_meld_gio
+        run: cargo test --locked -p ccmp-config --test gio_interchange -- --ignored --exact exchanges_file_uris_with_gio
 
   native-windows:
     name: Native GPUI regressions (Windows x64)

@@ -882,7 +882,7 @@ fn saved_hex_comparison_reopens_plain_text_inputs_in_hex(cx: &mut TestAppContext
 }
 
 #[gpui_test_core::test]
-fn saved_repository_uses_meld_spelling_and_an_old_export_still_opens(cx: &mut TestAppContext) {
+fn saved_repository_uses_canonical_type_and_an_old_export_still_opens(cx: &mut TestAppContext) {
     use std::io::ErrorKind;
     use std::process::Command;
 

@@ -1,4 +1,4 @@
-"""Read exported URIs with the installed Meld GIO, then return GIO-created URIs."""
+"""Read exported URIs with GIO, then return GIO-created URIs."""
 import configparser
 import ctypes as c
 from contextlib import nullcontext

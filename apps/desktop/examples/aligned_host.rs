@@ -9,6 +9,7 @@ fn main() {
 extern crate gpui_kit as gpui;
 
 #[cfg(test)]
+#[allow(dead_code)] // The probe exercises a subset of the production row geometry.
 #[path = "../src/alignment_rows.rs"]
 mod alignment_rows;
 

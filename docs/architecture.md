@@ -1,84 +1,45 @@
 # Architecture
 
-> Status: M0. This document describes the target architecture and the pieces
-> that already exist. Update it as milestones land.
+Compare is a native Rust desktop application built with GPUI Kit. The desktop binary in `apps/desktop` shares comparison, file, encoding, directory, archive, image and version-control services with the headless `ccmp` CLI.
 
 ## Process model
 
-```
-┌───────────────────────────── Tauri webview (React 19 + TS) ─────────────────────────────┐
-│  tab strip · file/folder/VC views · CodeMirror 6 editors · dialogs · status bar          │
-│  Zustand stores · TanStack Virtual for large trees/tables · canvas overview map          │
-└──────────────────────────────────────────┬──────────────────────────────────────────────┘
-                                           │ Tauri IPC (commands + events)
-┌──────────────────────────────────────────┴──────────────────────────────────────────────┐
-│ Rust shell: document registry, settings, recent list, window/menu wiring, file dialogs  │
-├──────────────────────────────────────────────────────────────────────────────────────────┤
-│ ccmp-core   diff chunks · 3-way combination · inline word diff                            │
-│ ccmp-io     decoding/EOL/BOM · LineIndex · atomic save                                    │
-│ ccmp-fs     scan/compare/filters/copy/trash/watch · archive VFS                          │
-│ ccmp-vc     git/hg/svn/bzr/darcs/cvs adapters                                            │
-│ ccmp-archive zip/tar (+gz/bz2/xz/zst) read-only, external helpers for 7z/rar/...          │
-│ ccmp-config settings JSON · recent JSON · comparison files · Meld INI import              │
-└──────────────────────────────────────────────────────────────────────────────────────────┘
-```
+`text
+apps/desktop   GPUI workbench: home, tabs, editors, aligned views, dialogs, themes, search
+ccmp-service   document registry, versions, comparison jobs, safe save and folder sessions
+ccmp-core      line and large-file diff, filters, word diff, three-way merge
+ccmp-io        decoder, BOM and EOL handling, line indices, binary detection, staged writes
+ccmp-fs        directory scans, filters, copy and trash, archive virtual filesystem
+ccmp-archive   ZIP/TAR readers, path validation, extraction limits and external 7-Zip checks
+ccmp-vc        Git, Mercurial, Subversion, Bazaar, Darcs and CVS adapters
+ccmp-config    preferences, recent files and saved comparison sessions
+ccmp-headless  `ccmp diff` and `ccmp merge` command-line interface
+`
 
-The core crates have no UI dependency and are usable from the CLI and from a
-future C ABI (`ccmp-ffi`). The desktop shell owns document lifetime: code
-mirror edits back to Rust as ranged deltas, Rust is authoritative on save.
+The core crates are independent of the UI. The desktop workbench owns window and tab state, while `ccmp-service` owns document versions, comparison caches and save coordination.
 
 ## Text pipeline
 
-1. `ccmp-io::load_file` reads bytes (128 MiB cap), sniffs a BOM (UTF-32 before
-   UTF-16), detects binary data (NUL in the first 8 KiB), decodes UTF-8 fast
-   path or `chardetng` guess, and normalises newlines to `\n` while recording
-   the dominant EOL and a mixed-EOL flag.
-2. `LineIndex` maps line numbers to byte offsets; `DiffSide` additionally keeps
-   a 64-bit hash per line so equal runs can be skipped cheaply.
-3. `ccmp-core::diff_pair` runs `imara-diff` (histogram) and calls
-   `postprocess_lines` so chunks slide to indentation boundaries the way
-   git/Meld users expect. Equal gaps are reconstructed into a contiguous chunk
-   list.
-4. Filters (`ignore blank lines`, text filters) are applied as line predicates;
-   `apply_line_filter` collapses chunks whose removed and added lines are all
-   filtered.
-5. Saving re-encodes with the recorded encoding/BOM/EOL and replaces the file
-   atomically (temp file in the same directory, fsync, rename, preserve mode).
+1. `ccmp-io` reads the input within the configured size limit, detects BOM, encoding and binary content, and records line endings.
+2. A `DiffSide` keeps a line index and per-line hashes for the current document version.
+3. `ccmp-core::diff_pair` runs `imara-diff` with histogram or Myers, then post-processes chunks and applies line filters.
+4. The editor submits UTF-8 byte deltas with document versions. The service reuses snapshots and line indexes for unchanged documents. An 80 ms debounce allows one comparison in flight and one latest pending request. Results that do not match the active session and versions are discarded.
+5. Saving re-encodes with the original encoding, BOM and line endings. Before replacement it verifies the original bytes and target identity, stages a temporary file beside the destination, and only confirms the snapshot that was written. Edits made while saving remain dirty.
 
 ## Three-way model
 
-The GUI follows Meld: panes are `LOCAL | MERGED (middle, editable) | REMOTE`.
-Two two-way diffs are computed against the middle pane and combined by
-`ccmp-core::merge`. Auto-merge uses Meld's heuristic (M2); the headless CLI
-uses a true base merge with `merge`/`diff3`/`zdiff3` conflict styles.
+The GUI displays `LOCAL | MERGED | REMOTE`, with the middle pane editable. Two diffs against the middle pane combine into conflict-aware chunks in `ccmp-core::merge`. Auto-merge resolves unambiguous changes and preserves conflict markers. Pull-all, resolve-all and the CLI base merge with `merge`, `diff3` or `zdiff3` styles use the same core types.
 
-## Scroll synchronisation
+## Alignment and scrolling
 
-Port of Meld's algorithm (filediff.py:2471-2554 in the reference tree):
-
-- a sync point fraction (`0..1`) is chosen from the master pane's scroll
-  position,
-- the master line and intra-line fraction are derived from the centred
-  viewport position,
-- each other pane maps that line through `pair_changes` into its own space and
-  computes a fractional target line,
-- the target scroll offset is clamped, with an overscroll margin near EOF.
-
-No spacer lines are inserted; panes stay independently scrollable.
+Comparison rows map changed ranges between panes. Synchronized scrolling maps viewport positions through diff chunks and coalesces work per frame. Panes remain independently scrollable. Alignment and gutter arrows use painted coordinates, leaving the source buffers unchanged. Segment copy operations use editor undo transactions and reject read-only targets, stale versions or mismatched documents.
 
 ## Performance strategy
 
-- 200 ms debounce on edits, generation counter cancels stale diffs.
-- Inline word diff only for chunks intersecting the viewport, with caps
-  (20 000 changed lines / 100 000 chars).
-- Folder scan uses `ignore`'s parallel walker with gitignore and hidden-file
-  filtering disabled; shallow compare (size+mtime) first.
-- Large-file mode: above a threshold, syntax highlighting and inline diff are
-  disabled and the editor runs read-only.
+- Versioned snapshots, cached line indexes, an 80 ms edit debounce and one in-flight plus one pending comparison per session.
+- Visible-range inline decoration, per-frame scroll synchronization and cancellable background search.
+- Files of at least 4 MiB or 100,000 lines use a fast display mode by default. Syntax colouring and inline decorations are disabled while editing, merge, find and save remain available.
+- Paged directory trees and flat lists reuse read buffers. Switching back to a tab reuses its scan result, and write operations refresh once.
+- Archive extraction uses shared path validation. Built-in extraction allows at most 200,000 entries and 4 GiB of extracted data. External 7-Zip archives are checked before extraction and rejected when safety cannot be confirmed.
+- Temporary extraction directories are owned by a session and released after the last referencing tab closes.
 - No runtime network access.
-
-## Open decisions
-
-- Exact M2 auto-merge conflict pairing; compare with `Merger.merge_3_files`.
-- Whether CM6 or Rust owns undo history for edit sessions (currently CM6).
-- External archive-helper discovery on Windows (`7z.exe`, `bsdtar.exe`).

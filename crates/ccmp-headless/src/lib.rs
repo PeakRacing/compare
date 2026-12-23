@@ -1,8 +1,7 @@
-//! Headless command-line interface for CodeComparison.
+//! Headless command-line interface for Compare.
 //!
-//! M0/M2 scope: `ccmp diff A B` prints a line diff, `ccmp merge BASE LOCAL
-//! REMOTE` performs a true three-way merge. The full Meld-compatible option
-//! set (`-L`, `--diff`, `--comparison-file`, ...) arrives with M5.
+//! `ccmp diff A B` prints a line diff, and `ccmp merge BASE LOCAL REMOTE`
+//! performs a true three-way merge.
 
 use std::io::{self, BufWriter, Write};
 use std::path::PathBuf;

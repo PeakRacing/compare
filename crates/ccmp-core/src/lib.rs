@@ -522,7 +522,7 @@ fn filtered_side(side: &DiffSide, regexes: &[Regex]) -> Option<DiffSide> {
     out.map(|text| DiffSide::new(text).with_line_tags(side.line_tags.clone()))
 }
 
-/// Compute a two-way diff with Meld-style line filters applied.
+/// Compute a two-way diff with line filters applied.
 pub fn diff_pair_with(
     base: &DiffSide,
     target: &DiffSide,
@@ -689,7 +689,7 @@ impl Diff {
 ///
 /// `keep` returns true for lines that participate in the comparison. Pairs of
 /// runs whose removed lines are all filtered and whose added lines are all
-/// filtered collapse to `Equal` (Meld's "same when filtered" semantics).
+/// filtered collapse to `Equal` so ignored lines do not leave spurious changes.
 pub fn apply_line_filter(diff: Diff, base_keep: &[bool], target_keep: &[bool]) -> Diff {
     filter_difference_lines(
         diff,

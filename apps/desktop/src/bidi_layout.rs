@@ -52,6 +52,7 @@ pub(crate) struct Rect {
 pub(crate) struct VisualLine {
     pub range: Range<usize>,
     pub top: f32,
+    #[cfg(test)]
     pub height: f32,
 }
 
@@ -153,6 +154,7 @@ impl Layout {
             layout.lines.push(VisualLine {
                 range: layout.byte_at(start)?..layout.byte_at(end)?,
                 top,
+                #[cfg(test)]
                 height,
             });
             start = end;
@@ -165,6 +167,7 @@ impl Layout {
         self.width
     }
 
+    #[cfg(test)]
     pub fn height(&self) -> f32 {
         self.height
     }
@@ -244,6 +247,7 @@ impl Layout {
 
     /// Lists the caret stops belonging to one visual row. Preserve positions
     /// with the same byte offset when their affinity points to different runs.
+    #[cfg(test)]
     pub fn carets_in_line(&self, index: usize) -> Vec<(Caret, Point)> {
         let Some(line) = self.lines.get(index) else {
             return Vec::new();

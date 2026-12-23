@@ -13,7 +13,7 @@ impl ExportFormat {
         match self {
             Self::Comparison => (
                 "comparison.meldcmp",
-                tr!("Meld 比较文件", "Meld comparison"),
+                tr!("比较会话文件", "Comparison session"),
                 &["meldcmp"],
             ),
             Self::Patch => ("changes.patch", tr!("补丁", "Patch"), &["patch", "diff"]),

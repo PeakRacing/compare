@@ -1,12 +1,12 @@
 //! Three-way combination of two two-way diffs against a middle pane.
 //!
-//! GUI model (Meld compatible): panes are LOCAL, MERGED (middle, editable
-//! output), REMOTE. [`combine`] turns the two independent diffs into one
-//! conflict-aware chunk list whose ranges cover all three panes, so the view can
-//! decorate and navigate every pane with a single chunk sequence.
+//! GUI model: panes are LOCAL, MERGED (middle, editable output), REMOTE.
+//! [`combine`] turns the two independent diffs into one conflict-aware chunk
+//! list whose ranges cover all three panes, so the view can decorate and
+//! navigate every pane with a single chunk sequence.
 //!
-//! Meld's `AutoMergeDiffer` additionally rewrites the middle pane on load. That
-//! is a separate, optional step (CLI `--auto-merge`); the chunk model here is
+//! Auto-merge additionally rewrites the middle pane on load. That is a
+//! separate, optional step (CLI `--auto-merge`); the chunk model here is
 //! purely descriptive.
 
 use std::ops::Range;
@@ -204,7 +204,7 @@ pub fn unresolved_count(chunks: &[MergeChunk]) -> usize {
         .count()
 }
 
-/// Result of Meld-style auto-merging into the middle pane.
+/// Result of auto-merging into the middle pane.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AutoMergeOutput {
     pub text: String,
@@ -406,9 +406,8 @@ pub fn auto_merge(merged: &str, local: &str, remote: &str) -> AutoMergeOutput {
 
 /// Pull every non-conflicting change from one side into the MERGED pane.
 ///
-/// Conflict chunks are left untouched, matching Meld's "pull all changes"
-/// actions; use [`auto_merge`] to also resolve unambiguous conflicts, or
-/// [`resolve_all`] to take one side everywhere.
+/// Conflict chunks are left untouched; use [`auto_merge`] to also resolve
+/// unambiguous conflicts, or [`resolve_all`] to take one side everywhere.
 pub fn pull_all(merged: &str, local: &str, remote: &str, side: MergeSide) -> AutoMergeOutput {
     merge_texts(merged, local, remote, MergeOperation::Pull(side))
 }

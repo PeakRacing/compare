@@ -1,7 +1,7 @@
-# Meld feature parity
+# Feature coverage
 
-Reference: Meld 3.99.0 (`F:\code\gitlab\meld`), GPL-2.0-or-later, read-only
-behavioural reference. Status values: `done`, `partial`, `planned`.
+This document summarizes implemented desktop capabilities. Status values:
+`done`, `partial`, `planned`.
 
 | Area | Feature | Status |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | Atomic save with permission preservation | done (checks the original file bytes again before replacement and offers save recovery) |
 | File | Binary hex comparison | done (read-only, offsets and byte-difference navigation) |
 | File | Read-only toggle, overwrite mode | partial (toggle; overwrite pending) |
-| File | Undo/redo | done (CM6 history; deltas mirrored to Rust) |
+| File | Undo/redo | done (native editor history with undo transactions; deltas mirrored to Rust) |
 | File | Status bar encoding/EOL/line-col | partial (encoding/EOL/lines/dirty) |
 | File | Tabs, dirty markers, drag & drop | done (text, merge, directory, repository, image and hex tabs; editor selection, scroll and history persist across tab changes) |
 | File | Swap panes, push/pull changes, delete to trash | done (toolbar + Alt+\ / Alt+Left / Alt+Right / Alt+Delete) |
@@ -24,14 +24,14 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | File | Merge all left/right/all | done (auto-merge, pull all, resolve all) |
 | File | Merge console with copy/clear | done (per-tab merge log of auto-merge/merge-all/save events with error highlighting, copy and clear) |
 | File | Sync points | done (add/clear at active line; segment-aligned diff) |
-| File | Find/replace with regex/case/wrap, cross-pane | partial (per-pane CM6 panel for replace; all-pane find bar with case/regex, counts and F3 navigation) |
+| File | Find/replace with regex/case/wrap, cross-pane | partial (per-pane find and replace; all-pane find bar with case/regex, counts and F3 navigation) |
 | File | Go to line | done |
 | File | Format as patch (any pane pair) | partial (2-pane unified patch, reverse, copy/save; 3-way pair choice pending) |
 | File | Text filters, ignore blank lines | done (regex text filters + blank-line ignore) |
 | File | Syntax highlighting + color schemes + language override | partial (lazy grammar loading for most languages via language-data; dark and light token palettes; manual color-scheme override pending) |
 | File | Line numbers, whitespace, wrap, font, indent, zoom | partial (numbers/whitespace/wrap/current line/font zoom done; indent settings pending) |
 | File | Overview map (chunkmap/filemap) | partial (per-pane change bands coloured by kind, click to jump; viewport indicator and drag-scrolling pending) |
-| File | Scroll lock + Meld-style vertical sync | done (alignment gap fillers reserve the same space per chunk so identical scroll offsets keep lines level, with colour-tinted filler blocks; chunk-mapped fallback for wrapped/virtualized panes; horizontal mirror) |
+| File | Scroll lock + aligned vertical sync | done (alignment gap fillers reserve the same space per chunk so identical scroll offsets keep lines level, with colour-tinted filler blocks; chunk-mapped fallback for wrapped/virtualized panes; horizontal mirror) |
 | Folder | 2/3 recursive tree comparison | done (per-tab scan versions, paged tree and flat views, open pair/triple on double-click) |
 | Folder | Same/Modified/New/Missing/Error + SameFiltered states | partial (all states except SameFiltered; populated by scanner) |
 | Folder | Columns: name/size/mtime/ISO/permissions | done (name/size/modified columns with headers, optional ISO date format and a permissions column with `rwx` mode strings, Windows shows `—`) |
@@ -51,14 +51,14 @@ behavioural reference. Status values: `done`, `partial`, `planned`.
 | Shell | Start screen, recent, preferences | done (three visible input slots, automatic two- or three-input comparison, mode shortcuts and recent comparisons) |
 | Shell | Window state, theme, single instance | done (single instance reuses the running window and opens each launch as a tab; window size/position persist; system/light/dark theme switching with a light editor palette) |
 | Shell | Save-confirm, help, about | done (in-app confirmations for window/tab close, revert and delete-to-trash; F1 Help/About dialog with the implemented shortcut table and app version) |
-| Shell | i18n en + zh-CN | done (zero-dependency source-string dictionary, OS locale detection with a Preferences → Language override, CJK-friendly layout, and translated CodeMirror search/go-to-line phrases) |
-| CLI | Meld-compatible options and `@blank` | partial (`-L`, `-o`, `--auto-merge`, `--diff` groups open as tabs, `@blank` and `.meldcmp` comparison files/`--comparison-file` load File/Folder/Version control/Merge comparisons; the current comparison can be exported with `Save cmp…`) |
+| Shell | i18n en + zh-CN | done (zero-dependency source-string dictionary, OS locale detection with a Preferences → Language override, CJK-friendly layout, and translated editor search and go-to-line controls) |
+| CLI | Desktop options and `@blank` | partial (`-L`, `-o`, `--auto-merge`, `--diff` groups open as tabs, `@blank` and `.meldcmp` comparison files/`--comparison-file` load File/Folder/Version control/Merge comparisons; the current comparison can be exported with `Save cmp…`) |
 | CLI | Headless diff/merge (`ccmp diff`, `ccmp merge --style merge\|diff3\|zdiff3 --favor`) | done |
-| Packaging | Windows/macOS/Linux installers + portable | partial (Windows Release builds locally; see [acceptance record](qa-windows.md); macOS/Linux bundle workflow is configured) |
+| Packaging | Windows/macOS/Linux installers + portable | done (Windows, Ubuntu and macOS packages are built by the Bundle workflow; see [acceptance record](qa-windows.md)) |
 
 Explicit non-goals for v1: GVFS remote URIs, writing inside archives,
-patch application, GNOME pixel-identical layout, signed/notarised builds by
-default.
+patch application, pixel-identical layout with other tools, and
+signed or notarised builds by default.
 
 
 
