@@ -26,6 +26,8 @@ async function test(browser,width,locale) {
   const check=async()=>assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('body,main,nav,figure,.pair>div,.player')].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.outerHTML.slice(0,80))),[]);
   assert.equal(await page.locator('html').getAttribute('lang'),locale==='zh-CN'?'zh-CN':'en');
   await check();
+  const rows=await page.locator('nav a[href^="#"]').evaluateAll(nodes=>nodes.map(n=>n.offsetTop));
+  assert.equal(new Set(rows).size,1);
   await page.route('**/versions.js', route=>route.fulfill({contentType:'text/javascript',body:'window.compareReleases='+JSON.stringify(fixture)}));
   await page.reload();
   assert.equal(await page.locator('#primary a').count(),2);

@@ -91,7 +91,8 @@ details { padding:14px 0; border-top:1px solid var(--edge) }
 @media(max-width:760px) {
   .wrap { width:94% }
   nav,footer { gap:10px; padding:12px 0; font-size:14px }
-  nav a[href^="#"] { order:1; flex:1 0 20%; text-align:center; white-space:nowrap }
+  nav::after { content:""; flex-basis:100%; height:0; margin-block:-5px }
+  nav a[href^="#"] { order:1; flex:auto; text-align:center; white-space:nowrap }
   .brand,footer b { font-size:20px }
   .brand img { width:30px; height:30px }
   section { padding:40px 0 }

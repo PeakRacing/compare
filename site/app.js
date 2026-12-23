@@ -89,7 +89,7 @@ function draw() {
     all('i.active').forEach(el => el.classList.remove('active'));
   }
   const cursor = $('#cursor');
-  cursor.style.display = 'none';
+  cursor.style.display = (cue === 1 || cue === 3) && !motion.matches ? 'block' : 'none';
   if (cue === 1 || cue === 3) {
     const target = cue === 1 ? $('#network i') : $('#logging i:last-child');
     const dt = elapsed - (cue === 1 ? 2050 : 6050);
@@ -97,7 +97,6 @@ function draw() {
     if (!motion.matches) {
       const offset = (cue === 1 ? 1 : -1) * Math.pow(Math.max(0,1-dt/1300),3);
       const box = target.getBoundingClientRect(), editor = $('.editor').getBoundingClientRect();
-      cursor.style.display = 'block';
       cursor.style.transform = 'translate(' + (box.x+13-editor.x-editor.width/2+offset*90) + 'px,' +
         (box.y+13-editor.y-offset*40) + 'px) scale(' + (dt>1950?0.8:1) + ')';
     }
@@ -107,6 +106,10 @@ function draw() {
   if ($('time').textContent !== clock) $('time').textContent = clock;
 }
 function tick(now) {
+  if (previous && now - previous < 32) {
+    timer = requestAnimationFrame(tick);
+    return;
+  }
   if (previous) elapsed = (elapsed + now - previous) % 12000;
   previous = now;
   draw();
