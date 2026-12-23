@@ -8,11 +8,11 @@ on:
   push:
     branches: [main]
     paths: ['site/**', 'scripts/website.py', 'scripts/publish_desktop.py', 'scripts/test_website.py', 'scripts/qa/website.cjs', '.github/workflows/pages.yml', 'assets/icon-source.png']
+  # Deploy from main after the tag builds, since the github-pages
+  # environment rejects deployments from the release tag itself.
   workflow_run:
     workflows: [CI, Bundle native desktop]
     types: [completed]
-  release:
-    types: [published, edited]
 
 concurrency:
   group: compare-pages
